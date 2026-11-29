@@ -48,6 +48,7 @@ expect($aclPosition !== false && $installPosition !== false && $aclPosition < $i
 // SYMSVEL_DEFER_BUILDS scope, otherwise it starts all Svelte builds before setup.
 $cliSource = (string) file_get_contents(dirname(__DIR__).'/src/Cli.php');
 expect(str_contains($cliSource, "\$create[] = 'dev-dev';"), 'Dev project skeleton must resolve Git dev branch');
+expect(!str_contains($cliSource, "'--no-cache'"), 'Native VCS bootstrap must permit Composer GitDriver cache fallback');
 expect(str_contains($cliSource, 'symsvel-framework/tooling:dev-dev'), 'Dev Tooling must resolve Git dev branch');
 expect(str_contains($cliSource, 'symsvel-framework/core:dev-dev'), 'Dev Core must resolve Git dev branch');
 expect(str_contains($cliSource, "\$package.':dev-dev'"), 'Native modules must resolve Git dev branch');
