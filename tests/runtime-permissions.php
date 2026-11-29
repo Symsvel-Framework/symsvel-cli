@@ -58,7 +58,7 @@ try {
         putenv('PATH='.$root.'/bin'.PATH_SEPARATOR.(string) $oldPath);
         putenv('SYMSVEL_HTTP_USER');
         $message = RuntimePermissions::prepare($root);
-        check(str_contains($message, 'ACL runtime CLI/HTTP :') && str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
+        check(str_contains($message, 'Runtime CLI/HTTP ACLs:') && str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
     } finally {
         putenv($oldPath === false ? 'PATH' : 'PATH='.$oldPath);
         putenv($oldHttpUser === false ? 'SYMSVEL_HTTP_USER' : 'SYMSVEL_HTTP_USER='.$oldHttpUser);
@@ -90,7 +90,7 @@ try {
     try {
         RuntimePermissions::prepare($root, $http);
     } catch (RuntimeException $e) {
-        $refused = str_contains($e->getMessage(), 'Lien symbolique refusé');
+        $refused = str_contains($e->getMessage(), 'Symbolic link refused');
     }
     check($refused, 'Symlink must be rejected before ACL mutation');
     unlink($root.'/var/cache/outside');

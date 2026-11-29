@@ -30,7 +30,7 @@ $run->invoke(null, ['composer', '--version'], sys_get_temp_dir());
 $root = sys_get_temp_dir().'/symsvel Windows '.bin2hex(random_bytes(5));
 mkdir($root);
 try {
-    check(str_contains(RuntimePermissions::prepare($root), 'ACL NTFS inchangées'), 'Same-account path must not change ACLs');
+    check(str_contains(RuntimePermissions::prepare($root), 'NTFS ACLs unchanged'), 'Same-account path must not change ACLs');
     try {
         RuntimePermissions::prepare($root, 'other-account');
         throw new LogicException('Unknown cross-account path must fail closed');

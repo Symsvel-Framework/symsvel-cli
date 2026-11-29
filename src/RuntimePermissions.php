@@ -29,16 +29,16 @@ final class RuntimePermissions
         if (!in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
             || !function_exists('posix_geteuid') || !function_exists('posix_getpwuid')
             || !function_exists('posix_getpwnam')) {
-            throw new \RuntimeException('ACL locales non prises en charge sur ce système (macOS/Linux et extension POSIX requis).');
+            throw new \RuntimeException('Local ACLs are not supported on this system (macOS/Linux with POSIX required).');
         }
 
         $uid = posix_geteuid();
         if ($uid === 0) {
-            throw new \RuntimeException('Exécutez la CLI avec votre compte de développement, pas root.');
+            throw new \RuntimeException('Run the CLI as your development account, not root.');
         }
         $cli = posix_getpwuid($uid);
         if ($cli === false) {
-            throw new \RuntimeException('Utilisateur CLI introuvable.');
+            throw new \RuntimeException('CLI user not found.');
         }
         if ($httpUser === null) {
             $configured = getenv('SYMSVEL_HTTP_USER');
@@ -48,35 +48,35 @@ final class RuntimePermissions
         }
         if ($httpUser !== null) {
             if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$/D', $httpUser)) {
-                throw new \RuntimeException('Nom de compte HTTP invalide.');
+                throw new \RuntimeException('Invalid HTTP account name.');
             }
             $http = posix_getpwnam($httpUser);
             if ($http === false || $http['uid'] <= 0) {
-                throw new \RuntimeException('Compte HTTP inexistant ou privilégié : '.$httpUser);
+                throw new \RuntimeException('Unknown or privileged HTTP account: '.$httpUser);
             }
         } else {
             // Darwin comm is a truncated process title, not a reliable executable name.
             // Request only effective UID and full, untruncated arguments on both systems.
             $ids = self::workerIds(self::command(['ps', '-axww', '-o', 'uid=', '-o', 'args=']));
             if ($ids === []) {
-                return 'Aucun worker PHP-FPM détecté ; si le serveur HTTP utilise un autre compte, exécutez symsvel permissions:fix --http-user=COMPTE.';
+                return 'No PHP-FPM worker detected; if the HTTP server uses another account, run symsvel permissions:fix --http-user=ACCOUNT.';
             }
             if (count($ids) !== 1) {
-                throw new \RuntimeException('Plusieurs comptes PHP-FPM détectés ; précisez le compte du projet avec --http-user=COMPTE.');
+                throw new \RuntimeException('Multiple PHP-FPM accounts detected; specify the project account with --http-user=ACCOUNT.');
             }
             $http = posix_getpwuid($ids[0]);
             if ($http === false) {
-                throw new \RuntimeException('Compte PHP-FPM introuvable.');
+                throw new \RuntimeException('PHP-FPM account not found.');
             }
         }
         if ($http['uid'] === $uid) {
-            return 'CLI et PHP HTTP : même utilisateur, aucune ACL supplémentaire.';
+            return 'CLI and PHP HTTP use the same account; no additional ACLs.';
         }
 
         // Validate the complete scope before changing any ACL. Do not follow
         // symlinks or modify hard-linked files, databases or private metadata.
         if (is_link($backend) || !is_dir($backend)) {
-            throw new \RuntimeException('Backend non fiable.');
+            throw new \RuntimeException('Untrusted backend.');
         }
         $var = $backend.'/var';
         self::ensureDirectory($var);
@@ -92,14 +92,14 @@ final class RuntimePermissions
             );
             foreach ($iterator as $item) {
                 if ($item->isLink()) {
-                    throw new \RuntimeException('Lien symbolique refusé : '.$item->getPathname());
+                    throw new \RuntimeException('Symbolic link refused: '.$item->getPathname());
                 }
                 if ($item->isDir()) {
                     $directories[] = $item->getPathname();
                 } elseif ($item->isFile() && stat($item->getPathname())['nlink'] === 1) {
                     $files[] = $item->getPathname();
                 } else {
-                    throw new \RuntimeException('Fichier runtime non fiable : '.$item->getPathname());
+                    throw new \RuntimeException('Untrusted runtime file: '.$item->getPathname());
                 }
             }
         }
@@ -128,27 +128,27 @@ final class RuntimePermissions
             }
         }
 
-        return 'ACL runtime CLI/HTTP : '.$cli['name'].' / '.$http['name'].' (var/cache et var/log).';
+        return 'Runtime CLI/HTTP ACLs: '.$cli['name'].' / '.$http['name'].' (var/cache and var/log).';
     }
 
     /** Windows: explicit account, scoped NTFS ACLs; no automatic service guessing. */
     private static function prepareWindows(string $backend, ?string $httpUser): string
     {
         if (is_link($backend) || !is_dir($backend) || !is_writable($backend)) {
-            throw new \RuntimeException('Backend Windows non fiable ou non accessible en écriture.');
+            throw new \RuntimeException('Windows backend is untrusted or not writable.');
         }
         $configured = getenv('SYMSVEL_HTTP_USER');
         $httpUser ??= $configured !== false && $configured !== '' ? $configured : null;
         if ($httpUser === null) {
-            return 'Windows : Setup sous le compte CLI, ACL NTFS inchangées. Pour un compte HTTP distinct, utilisez permissions:fix --http-user=COMPTE.';
+            return 'Windows: Setup runs as the CLI account; NTFS ACLs unchanged. For a separate HTTP account, use permissions:fix --http-user=ACCOUNT.';
         }
         if (trim($httpUser) === '' || preg_match('/[\x00-\x1F\x7F]/', $httpUser)) {
-            throw new \RuntimeException('Compte HTTP Windows invalide.');
+            throw new \RuntimeException('Invalid Windows HTTP account.');
         }
         $windows = getenv('SystemRoot');
         $powershell = $windows === false ? '' : $windows.'/System32/WindowsPowerShell/v1.0/powershell.exe';
         if (!is_file($powershell)) {
-            throw new \RuntimeException('Windows PowerShell natif introuvable.');
+            throw new \RuntimeException('Native Windows PowerShell not found.');
         }
         // Constant script: the two user-controlled values are environment
         // variables, never interpolated in a PowerShell or cmd command line.
@@ -243,19 +243,19 @@ POWERSHELL;
             ['SYMSVEL_ACL_BACKEND' => $backend, 'SYMSVEL_ACL_HTTP_ACCOUNT' => $httpUser],
         );
         if (trim($result) === 'same-account') {
-            return 'CLI et PHP HTTP : même utilisateur, ACL NTFS inchangées.';
+            return 'CLI and PHP HTTP use the same account; NTFS ACLs unchanged.';
         }
         if (!str_contains($result, 'runtime-acl-applied')) {
-            throw new \RuntimeException('Résultat ACL NTFS inattendu.');
+            throw new \RuntimeException('Unexpected NTFS ACL result.');
         }
 
-        return 'ACL NTFS runtime CLI/HTTP : '.$httpUser.' (var/cache et var/log).';
+        return 'Runtime CLI/HTTP NTFS ACLs: '.$httpUser.' (var/cache and var/log).';
     }
 
     private static function ensureDirectory(string $path): void
     {
         if (is_link($path) || (!is_dir($path) && !mkdir($path, 0755) && !is_dir($path))) {
-            throw new \RuntimeException('Répertoire runtime non fiable : '.$path);
+            throw new \RuntimeException('Untrusted runtime directory: '.$path);
         }
     }
 
@@ -265,19 +265,19 @@ POWERSHELL;
         // Capture to a single temporary stream, avoiding pipe deadlocks.
         $output = tmpfile();
         if ($output === false) {
-            throw new \RuntimeException('Impossible de préparer la commande ACL.');
+            throw new \RuntimeException('Unable to prepare ACL command.');
         }
         try {
             $env = $environment === [] ? null : array_merge(getenv() ?: [], $_ENV, $environment);
             $process = proc_open($arguments, [0 => ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'r'], 1 => $output, 2 => $output], $pipes, null, $env);
             if (!is_resource($process)) {
-                throw new \RuntimeException('Impossible de démarrer '.$arguments[0].'.');
+                throw new \RuntimeException('Unable to start '.$arguments[0].'.');
             }
             $status = proc_close($process);
             rewind($output);
             $message = (string) stream_get_contents($output);
             if ($status !== 0) {
-                throw new \RuntimeException($arguments[0].' : '.trim($message).' (code '.$status.'). Vérifiez ACL, propriétaire et outil système (acl/setfacl sous Linux).');
+                throw new \RuntimeException($arguments[0].' : '.trim($message).' (code '.$status.'). Check ACLs, ownership and the system tool (acl/setfacl on Linux).');
             }
 
             return $message;

@@ -85,10 +85,10 @@ try {
     expect(str_contains($cliSource, "'record-back'"), 'Creation must record Back provenance before setup');
 
     [$status, , $error] = executeCli(['update', 'back', '--dev'], $temporary);
-    expect($status !== 0 && str_contains($error, 'argument supplémentaire'), 'Back update must reject options and extra targets');
+    expect($status !== 0 && str_contains($error, 'additional arguments'), 'Back update must reject options and extra targets');
 
     [$status, , $error] = executeCli(['make:module'], $temporary);
-    expect($status !== 0 && str_contains($error, 'Nom requis'), 'Missing module name must fail');
+    expect($status !== 0 && str_contains($error, 'Name required'), 'Missing module name must fail');
 
     // Framework workspace: standalone CLI invokes the ModuleMaker source in Tooling.
     $framework = $temporary.'/framework-workspace';
@@ -155,10 +155,10 @@ PHP);
     ], 'Module migration delegation must preserve exact Tooling contract');
 
     [$status, , $error] = executeCli(['module:migrate', '--workspace='.$project, '--workspace='.$project], $project);
-    expect($status !== 0 && str_contains($error, 'dupliquée'), 'Duplicate workspace option must fail before delegation');
+    expect($status !== 0 && str_contains($error, 'Duplicate --workspace'), 'Duplicate workspace option must fail before delegation');
 
     [$status, , $error] = executeCli(['module:migrate', 'Catalogue', 'Unexpected'], $project);
-    expect($status !== 0 && str_contains($error, 'Argument inconnu'), 'Extra module argument must fail before delegation');
+    expect($status !== 0 && str_contains($error, 'Unknown argument'), 'Extra module argument must fail before delegation');
 
 
     [$status, , $error] = executeCli(['module:migrate', 'OtherModule'], $project);
@@ -167,7 +167,7 @@ PHP);
     expect(in_array('OtherModule', $delegatedMigration, true), 'Explicit module argument not forwarded');
 
     [$status, , $error] = executeCli(['module:migrate', '--workspace='], $project);
-    expect($status !== 0 && str_contains($error, 'workspace vide'), 'Empty workspace option must fail');
+    expect($status !== 0 && str_contains($error, 'Empty --workspace value'), 'Empty workspace option must fail');
 
     [$status, , $error] = executeCli(['make:module', 'catalogue', '--vendor=acme', '--scopes=bo,app'], $project);
     expect($status === 0, 'Project Tooling delegation failed: '.$error);
@@ -182,7 +182,7 @@ PHP);
     ], 'Delegated Symfony command arguments mismatch');
 
     [$status, , $error] = executeCli(['setup:finalize', '--unexpected'], $project);
-    expect($status !== 0 && str_contains($error, 'ne prend pas'), 'Setup finalization must reject unexpected arguments');
+    expect($status !== 0 && str_contains($error, 'does not accept'), 'Setup finalization must reject unexpected arguments');
     [$status, , $error] = executeCli(['setup:finalize'], $project);
     expect($status === 0, 'Setup finalization delegation failed: '.$error);
     $delegated = json_decode((string) file_get_contents($backend.'/delegation.json'), true, 512, JSON_THROW_ON_ERROR);
@@ -212,8 +212,8 @@ PHP);
     expect(count(json_decode((string) file_get_contents($backend.'/composer.json'), true, 512, JSON_THROW_ON_ERROR)['repositories']) === 2, 'Dev repository cleanup must be idempotent');
 
     foreach ([
-        [['schema' => 99, 'modules' => []], 'Version du manifeste'],
-        [['schema' => 1, 'modules' => ['../../invalid']], 'Module natif invalide'],
+        [['schema' => 99, 'modules' => []], 'Invalid native module manifest version'],
+        [['schema' => 1, 'modules' => ['../../invalid']], 'Invalid native module'],
     ] as [$payload, $expectedError]) {
         file_put_contents($manifest, json_encode($payload, JSON_THROW_ON_ERROR));
         try {
@@ -272,9 +272,9 @@ PHP);
 
     // Every maintenance command must reject missing or invalid provenance.
     [$status, , $error] = executeCli(['update', 'app'], $project);
-    expect($status !== 0 && str_contains($error, 'Canal SymSvel absent'), 'Component update must reject missing provenance');
+    expect($status !== 0 && str_contains($error, 'SymSvel channel missing'), 'Component update must reject missing provenance');
     [$status, , $error] = executeCli(['update'], $project);
-    expect($status !== 0 && str_contains($error, 'Canal SymSvel absent'), 'Composer update must reject missing provenance');
+    expect($status !== 0 && str_contains($error, 'SymSvel channel missing'), 'Composer update must reject missing provenance');
     $projectChannel = new ReflectionMethod(\SymSvelCli\Cli::class, 'persistProjectChannel');
     $projectChannel->invoke(null, $backend, 'dev');
     $channelFile = $backend.'/.symsvel/project.json';
@@ -283,11 +283,11 @@ PHP);
         $projectChannel->invoke(null, $backend, 'stable');
         throw new RuntimeException('Channel switch must be refused');
     } catch (RuntimeException $error) {
-        expect(str_contains($error->getMessage(), 'déjà présente'), 'Channel switch rejection mismatch');
+        expect(str_contains($error->getMessage(), 'already exists'), 'Channel switch rejection mismatch');
     }
     file_put_contents($channelFile, '{"schema":1,"channel":"invalid"}');
     [$status, , $error] = executeCli(['update', 'app'], $project);
-    expect($status !== 0 && str_contains($error, 'Canal SymSvel invalide'), 'Component update must reject invalid provenance');
+    expect($status !== 0 && str_contains($error, 'Invalid SymSvel channel'), 'Component update must reject invalid provenance');
     file_put_contents($channelFile, json_encode(['schema' => 1, 'channel' => 'dev'], JSON_THROW_ON_ERROR));
 
     // Package require automatically inherits the persisted development channel.
@@ -321,7 +321,7 @@ PHP);
     $invocation = json_decode((string) file_get_contents($backend.'/package-invocation.json'), true, 512, JSON_THROW_ON_ERROR);
     expect($invocation === ['update', 'symsvel-framework/module-demo'], 'Package update must preserve Composer lock constraints');
     [$status, , $error] = executeCli(['require', 'symsvel-framework/module-demo', '--dev'], $project);
-    expect($status !== 0 && str_contains($error, 'réservé à create-project'), 'Per-command --dev must be rejected');
+    expect($status !== 0 && str_contains($error, 'reserved for create-project'), 'Per-command --dev must be rejected');
     unlink($backend.'/package-invocation.json');
     file_put_contents($channelFile, json_encode(['schema' => 1, 'channel' => 'stable'], JSON_THROW_ON_ERROR));
     [$status, , $error] = executeCli(['require', 'symsvel-framework/module-demo'], $project);
@@ -370,7 +370,7 @@ PHP);
     $delegated = json_decode((string) file_get_contents($backend.'/delegation.json'), true, 512, JSON_THROW_ON_ERROR);
     expect($delegated === ['symsvel:documentation:sync', '--no-interaction'], 'Documentation must delegate solely to Tooling');
     [$status, , $error] = executeCli(['documentation:sync', '--unexpected'], $project);
-    expect($status !== 0 && str_contains($error, 'ne prend pas'), 'Documentation must reject unapproved options');
+    expect($status !== 0 && str_contains($error, 'does not accept'), 'Documentation must reject unapproved options');
 
     // The local developer site is a separate explicit operation.
     $builderCommand = $backend.'/vendor/symsvel-framework/tooling/src/Command';
@@ -381,7 +381,7 @@ PHP);
     $delegated = json_decode((string) file_get_contents($backend.'/delegation.json'), true, 512, JSON_THROW_ON_ERROR);
     expect($delegated === ['symsvel:documentation:build-dev', '--no-interaction'], 'Developer documentation must delegate to Tooling');
     [$status, , $error] = executeCli(['documentation:build-dev', '--unexpected'], $project);
-    expect($status !== 0 && str_contains($error, 'ne prend pas'), 'Developer documentation must reject unapproved options');
+    expect($status !== 0 && str_contains($error, 'does not accept'), 'Developer documentation must reject unapproved options');
 
     // --workspace must work even when invoked outside the selected project.
     unlink($backend.'/delegation.json');

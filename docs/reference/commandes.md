@@ -45,3 +45,7 @@ Pour les procédures internes et les historiques, consultez [les notes de mainte
 ### Distribution SymSvel
 
 Le canal stable utilise `https://packages.symsvel.com`. En `--dev`, la CLI retire ce dépôt Satis du projet initial pour privilégier les sources GitHub de développement ; le catalogue de développement est accessible sur `https://packages-dev.symsvel.com`.
+
+### Technical output language
+
+The CLI emits its own help, progress and error diagnostics in English, independently of the project locale. Commands, options, exit codes and setup URLs are unchanged. Output from external programs is not translated. Tests cover the English diagnostics on supported platforms.
