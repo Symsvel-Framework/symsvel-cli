@@ -73,6 +73,7 @@ HELP;
         }
         $requirements = [
             'PHP >= 8.4' => PHP_VERSION_ID >= 80400,
+            'PHP ext-fileinfo' => extension_loaded('fileinfo'),
             'Composer' => self::available('composer'),
             'Git' => self::available('git'),
             'Node.js' => self::available('node'),
@@ -721,6 +722,11 @@ HELP;
     {
         if (PHP_VERSION_ID < 80400) {
             throw new \RuntimeException('PHP >= 8.4 required.');
+        }
+        // Native Documents requires PHP fileinfo. Check before creating the
+        // destination; the same extension is required by Composer.
+        if ($mkdocs && !extension_loaded('fileinfo')) {
+            throw new \RuntimeException('Missing prerequisite: PHP ext-fileinfo');
         }
         foreach (array_merge(['composer', 'git'], $node ? ['node', 'npm'] : [], $mkdocs ? [PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3'] : []) as $program) {
             if (!self::available($program)) {

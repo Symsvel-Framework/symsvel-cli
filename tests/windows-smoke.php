@@ -16,6 +16,7 @@ function check(bool $ok, string $message): void
 }
 
 check(PHP_OS_FAMILY === 'Windows', 'Requires native Windows');
+check(extension_loaded('fileinfo'), 'Native Documents requires fileinfo');
 $available = new ReflectionMethod(Cli::class, 'available');
 foreach (['composer', 'git', 'node', 'npm', 'python'] as $program) {
     check($available->invoke(null, $program), 'Missing executable: '.$program);

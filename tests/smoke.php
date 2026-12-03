@@ -74,6 +74,26 @@ $temporary = sys_get_temp_dir().'/symsvel-cli-smoke-'.bin2hex(random_bytes(6));
 mkdir($temporary, 0775, true);
 
 try {
+    // Doctor must report the native Documents PHP requirement.
+    [$status, $out] = executeCli(['doctor'], $temporary);
+    expect(extension_loaded('fileinfo') && str_contains($out, 'PHP ext-fileinfo'), 'Doctor must report native fileinfo prerequisite');
+    // On PHP builds where fileinfo is a shared extension, -n disables it.
+    // Prove the real CLI fails before creating a project or invoking Composer.
+    $process = proc_open([PHP_BINARY, '-n', '-r', 'exit(extension_loaded("fileinfo") ? 1 : 0);'],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+    expect(is_resource($process), 'Unable to inspect PHP without ini');
+    if (proc_close($process) === 0) {
+        $process = proc_open([PHP_BINARY, '-n', dirname(__DIR__).'/bin/symsvel', 'create-project', '--dev', '--components=bo'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $temporary);
+        expect(is_resource($process), 'Unable to run missing-fileinfo test');
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        expect(proc_close($process) === 1 && str_contains($stderr, 'Missing prerequisite: PHP ext-fileinfo')
+            && !file_exists($temporary.'/backend'), 'Missing fileinfo must fail before creating a project');
+    }
+
     [$status, $out] = executeCli(['--version'], $temporary);
     expect($status === 0 && trim($out) === 'SymSvel CLI 0.3.1', 'Stable CLI must report the matching release version');
 
