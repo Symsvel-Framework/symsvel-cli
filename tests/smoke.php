@@ -266,6 +266,24 @@ PHP);
     $invocation = json_decode((string) file_get_contents($backend.'/native-invocation.json'), true, 512, JSON_THROW_ON_ERROR);
     expect($invocation === ['require', 'symsvel-framework/module-users', '--bootstrap'], 'App must install Users');
     unlink($backend.'/native-invocation.json');
+    // Documents is shared by every native project; only Users depends on App.
+    // The fixture exercises the manifest-driven transaction, not a CLI list.
+    file_put_contents($manifest, json_encode([
+        'schema' => 1,
+        'modules' => ['symsvel-framework/module-roles', 'symsvel-framework/module-documents'],
+        'components' => ['app' => ['symsvel-framework/module-users']],
+    ], JSON_THROW_ON_ERROR));
+    foreach (['bo', 'front', 'app', 'all'] as $variant) {
+        $installNative->invoke(null, $backend, true, $variant);
+        $expected = ['require', 'symsvel-framework/module-roles:dev-dev', 'symsvel-framework/module-documents:dev-dev'];
+        if (in_array($variant, ['app', 'all'], true)) {
+            $expected[] = 'symsvel-framework/module-users:dev-dev';
+        }
+        $expected[] = '--bootstrap';
+        $invocation = json_decode((string) file_get_contents($backend.'/native-invocation.json'), true, 512, JSON_THROW_ON_ERROR);
+        expect($invocation === $expected, 'Native Documents bootstrap mismatch: '.$variant);
+        unlink($backend.'/native-invocation.json');
+    }
     unlink($launcher);
     rmdir($backend.'/scripts');
     unlink($manifest);
