@@ -60,3 +60,8 @@ Le canal stable utilise `https://packages.symsvel.com`. En `--dev`, la CLI retir
 ### Technical output language
 
 The CLI emits its own help, progress and error diagnostics in English, independently of the project locale. Commands, options, exit codes and setup URLs are unchanged. Output from external programs is not translated. Tests cover the English diagnostics on supported platforms.
+
+
+FR : en Setup local POSIX avec un compte PHP-FPM distinct, définir SYMSVEL_HTTP_USER si la détection est ambiguë. La finalisation Documents vérifie le propriétaire du stockage ; transférer uniquement le volume neuf et vide au compte HTTP avec l'administrateur système et qualifier le probe sous ce compte. permissions:fix ne change pas les droits documentaires.
+
+EN: on local POSIX Setup with a separate PHP-FPM account, set SYMSVEL_HTTP_USER when detection is ambiguous. Documents completion checks storage ownership; coordinate transfer of only a new empty volume to the HTTP account with the system administrator and qualify the probe under that account. permissions:fix does not change document permissions.

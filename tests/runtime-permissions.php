@@ -57,6 +57,7 @@ try {
     try {
         putenv('PATH='.$root.'/bin'.PATH_SEPARATOR.(string) $oldPath);
         putenv('SYMSVEL_HTTP_USER');
+        check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Setup writer detection must reuse the native FPM account resolver');
         $message = RuntimePermissions::prepare($root);
         check(str_contains($message, 'Runtime CLI/HTTP ACLs:') && str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
     } finally {

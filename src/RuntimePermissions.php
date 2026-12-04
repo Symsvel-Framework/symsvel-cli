@@ -21,24 +21,12 @@ final class RuntimePermissions
         return array_values(array_unique($ids));
     }
 
-    public static function prepare(string $backend, ?string $httpUser = null): string
+    /** Resolve the configured or uniquely detected non-root HTTP account without changing ACLs. */
+    public static function resolvePosixHttpAccount(?string $httpUser = null): ?array
     {
-        if (PHP_OS_FAMILY === 'Windows') {
-            return self::prepareWindows($backend, $httpUser);
-        }
         if (!in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
-            || !function_exists('posix_geteuid') || !function_exists('posix_getpwuid')
-            || !function_exists('posix_getpwnam')) {
-            throw new \RuntimeException('Local ACLs are not supported on this system (macOS/Linux with POSIX required).');
-        }
-
-        $uid = posix_geteuid();
-        if ($uid === 0) {
-            throw new \RuntimeException('Run the CLI as your development account, not root.');
-        }
-        $cli = posix_getpwuid($uid);
-        if ($cli === false) {
-            throw new \RuntimeException('CLI user not found.');
+            || !function_exists('posix_getpwuid') || !function_exists('posix_getpwnam')) {
+            return null;
         }
         if ($httpUser === null) {
             $configured = getenv('SYMSVEL_HTTP_USER');
@@ -59,7 +47,7 @@ final class RuntimePermissions
             // Request only effective UID and full, untruncated arguments on both systems.
             $ids = self::workerIds(self::command(['ps', '-axww', '-o', 'uid=', '-o', 'args=']));
             if ($ids === []) {
-                return 'No PHP-FPM worker detected; if the HTTP server uses another account, run symsvel permissions:fix --http-user=ACCOUNT.';
+                return null;
             }
             if (count($ids) !== 1) {
                 throw new \RuntimeException('Multiple PHP-FPM accounts detected; specify the project account with --http-user=ACCOUNT.');
@@ -68,6 +56,33 @@ final class RuntimePermissions
             if ($http === false) {
                 throw new \RuntimeException('PHP-FPM account not found.');
             }
+        }
+
+        return $http;
+    }
+
+    public static function prepare(string $backend, ?string $httpUser = null): string
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return self::prepareWindows($backend, $httpUser);
+        }
+        if (!in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
+            || !function_exists('posix_geteuid') || !function_exists('posix_getpwuid')
+            || !function_exists('posix_getpwnam')) {
+            throw new \RuntimeException('Local ACLs are not supported on this system (macOS/Linux with POSIX required).');
+        }
+
+        $uid = posix_geteuid();
+        if ($uid === 0) {
+            throw new \RuntimeException('Run the CLI as your development account, not root.');
+        }
+        $cli = posix_getpwuid($uid);
+        if ($cli === false) {
+            throw new \RuntimeException('CLI user not found.');
+        }
+        $http = self::resolvePosixHttpAccount($httpUser);
+        if ($http === null) {
+            return 'No PHP-FPM worker detected; if the HTTP server uses another account, run symsvel permissions:fix --http-user=ACCOUNT.';
         }
         if ($http['uid'] === $uid) {
             return 'CLI and PHP HTTP use the same account; no additional ACLs.';

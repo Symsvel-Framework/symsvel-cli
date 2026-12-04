@@ -407,6 +407,17 @@ HELP;
         if ($npm !== null) {
             $environment['SYMSVEL_SETUP_NPM'] = $npm;
         }
+        // The temporary wizard uses the developer UID. If a distinct PHP-FPM
+        // account is selected, the native Back must check document ownership
+        // before completing local Setup. Never trust an inherited wizard UID.
+        unset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID']);
+        if (is_file($backend.'/vendor/symsvel-framework/module-documents/back/src/DocumentsBundle.php')
+            && function_exists('posix_geteuid')) {
+            $http = RuntimePermissions::resolvePosixHttpAccount();
+            if ($http !== null && $http['uid'] !== posix_geteuid()) {
+                $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] = (string) $http['uid'];
+            }
+        }
         $process = proc_open(
             [PHP_BINARY, '-S', '127.0.0.1:'.$port, '-t', 'public', 'public/index.php'],
             [0 => STDIN, 1 => STDOUT, 2 => STDERR],
