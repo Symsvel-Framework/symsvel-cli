@@ -12,7 +12,8 @@ La CLI orchestre les opérations locales ; Composer et Tooling exécutent les op
 | symsvel make:module NOM --scopes=back,bo | Créer un module métier |
 | symsvel module:migrate NOM | Générer les migrations source du module |
 | symsvel require PACKAGE [CONTRAINTE] | Installer un package |
-| symsvel update [PACKAGE] | Mettre à jour les dépendances Composer |
+| symsvel update | Mettre à jour Back, Composer et les interfaces installées |
+| symsvel update PACKAGE | Mettre à jour un package Composer et synchroniser ses effets |
 | symsvel update back | Actualiser le squelette Symfony |
 | symsvel update bo / app / front | Actualiser une interface (un argument par commande) |
 | symsvel remove PACKAGE | Retirer un module facultatif |
@@ -21,6 +22,16 @@ La CLI orchestre les opérations locales ; Composer et Tooling exécutent les op
 | symsvel permissions:fix | Réparer les ACL locales cache/log |
 
 Pour toutes les options, utilisez symsvel --help.
+
+## Mise à jour globale / Global update
+
+**FR :** avec Tooling intégrant la transaction globale, `symsvel update` sans argument vérifie les sources natives de Back et des interfaces BO/App/Front présentes sur le canal du projet, puis met à jour toutes les dépendances Composer. Les fichiers natifs sont comparés à la provenance installée, pas à l'historique Git du projet. Les personnalisations non conflictuelles sont préservées ; un conflit bloque la transaction. Les builds nécessaires sont déclenchés une seule fois après synchronisation, migrations et traductions. Un échec entraîne le rollback des sources, dépendances, reçus de migrations, BDD et artefacts sauvegardés ; les checkpoints restent disponibles si la récupération est incomplète. Les interfaces absentes ne sont pas installées. À exécuter en développement uniquement.
+
+**EN:** with Tooling providing the global transaction, argument-free `symsvel update` checks native Back and installed BO/App/Front sources on the project channel, then updates all Composer dependencies. Native files are compared with installed provenance, not project Git history. Non-conflicting customizations are preserved; conflicts block the transaction. Required builds run once after synchronization, migrations and translations. Failure rolls back sources, dependencies, migration receipts, database and backed-up artifacts; checkpoints remain available if recovery is incomplete. Missing interfaces are not installed. Run in development only.
+
+FR : les commandes ciblées restent disponibles. `symsvel update back` actualise le squelette Back et résout les dépendances nécessaires ; `symsvel update app`, `bo` ou `front` ciblent une interface (ou l'installent si elle est absente). `symsvel update PACKAGE` reste une mise à jour Composer ciblée, avec ses synchronisations et builds induits. Pour une installation antérieure au nouveau lanceur, exécuter d'abord `symsvel update symsvel-framework/tooling`, puis `symsvel update`. Sur dev, qualification réelle en cours ; ne pas assimiler cette documentation à une annonce stable.
+
+EN: targeted commands remain available. `symsvel update back` updates the Back skeleton and resolves required dependencies; `symsvel update app`, `bo` or `front` target one interface (or install it if missing). `symsvel update PACKAGE` remains a targeted Composer update, with required synchronization and builds. For installations predating the new launcher, first run `symsvel update symsvel-framework/tooling`, then `symsvel update`. Real dev qualification is ongoing; this is not a stable release announcement.
 
 ## Canaux
 

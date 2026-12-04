@@ -16,6 +16,7 @@ La CLI est le point d'entrée pour créer et maintenir un projet. Cette référe
 | `symsvel make:module <name>` | Générer un module normalisé |
 | `symsvel module:migrate [MonModule]` | Déléguer au Tooling la génération d'une migration pour un module (générateur Tooling en cours) |
 | `symsvel require <package> [constraint]` | Installer un package |
+| `symsvel update` | Mettre à jour globalement le projet |
 | `symsvel update [back|bo|app|front|package]` | Mettre à jour sélectivement |
 | `symsvel remove <package>` | Désinstaller un package |
 
@@ -74,7 +75,7 @@ le routage CLI sans publier l'index privé pendant l'installation.
 
 ### Mise à jour du squelette Back
 
-`symsvel update back` délègue au lanceur transactionnel de Tooling, sans démarrer Symfony. Il est distinct de `symsvel update` (dépendances Composer) et de la mise à jour d'un module. Le canal du projet sélectionne la source officielle ; les fichiers natifs sont comparés à leur provenance, les modifications locales non conflictuelles sont conservées. Composer résout le lock du projet et un audit bloquant précède la validation de la transaction. Aucun Git applicatif n'est modifié. Les projets sans provenance Back fiable et les conflits sont refusés. À utiliser en développement, avant publication Git du projet ; le déploiement VPS reste indépendant.
+`symsvel update back` délègue au lanceur transactionnel de Tooling, sans démarrer Symfony. Il reste disponible pour un périmètre ciblé. Depuis l'intégration globale du 04/12/2026, `symsvel update` sans argument couvre également le squelette Back et les interfaces installées dans la transaction Composer commune ; voir la référence actuelle. Le canal du projet sélectionne la source officielle ; les fichiers natifs sont comparés à leur provenance, les modifications locales non conflictuelles sont conservées. Composer résout le lock du projet et un audit bloquant précède la validation de la transaction. Aucun Git applicatif n'est modifié. Les projets sans provenance Back fiable et les conflits sont refusés. À utiliser en développement, avant publication Git du projet ; le déploiement VPS reste indépendant.
 
 Le **site MkDocs développeur** suit un cycle distinct : `create-project`
 le construit dès l'installation des composants, puis le reconstruit après
@@ -109,3 +110,6 @@ Régression : CT stable du 25/11/2026, Twig incapable de créer `var/cache/dev/t
 **Limites des ACL et régression CI :** macOS accorde également `writeattr` pour les dates des fichiers et `search,delete_child` aux répertoires. Sous Linux, le masque POSIX hérité est limité par le mode demandé lors de la création ou par un `chmod` ultérieur : les répertoires créés en `0777` par Symfony/Twig héritent des droits nominatifs, tandis qu'un mode explicite `0755` peut retirer l'écriture partagée. La CLI ne modifie ni l'umask global ni les modes imposés par une application ; `permissions:fix` répare les entrées existantes accessibles au propriétaire. Les tests couvrent la modification d'un fichier existant, la publication atomique et l'invalidation d'un cache, les logs et le cas restrictif Linux.
 
 **Second CT macOS (25/11/2026) :** le champ `comm` de `ps` affichait un titre de processus tronqué (`php-fpm: pool ww`) et empêchait la détection automatique. La CLI utilise désormais `ps -axww -o uid= -o args=` et identifie les titres complets des workers, en excluant le master et les UID root. Le test reprend les titres constatés sur Homebrew et couvre la détection automatique jusqu'à la pose réelle des ACL avec une sortie `ps` contrôlée, sur les deux OS. Un CT réel reste requis pour confirmer la détection sur la machine du mainteneur.
+
+
+EN (04/12/2026): the historical Composer-only interpretation of argument-free `symsvel update` is superseded by the global native workspace transaction. Targeted commands remain available. See the current bilingual command reference for prerequisites, bootstrap and qualification status.

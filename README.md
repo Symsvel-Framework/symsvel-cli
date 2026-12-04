@@ -88,6 +88,10 @@ symsvel make:module catalogue --scopes=back,bo
 symsvel update
 ~~~
 
+Avec le Tooling intégrant la mise à jour globale, `symsvel update` couvre Back, les dépendances Composer et les interfaces installées, en respectant les modifications locales et le canal du projet. La qualification réelle est en cours sur `dev`.
+
+With the global-update Tooling, `symsvel update` covers Back, Composer dependencies and installed interfaces while respecting local changes and the project channel. Real qualification is ongoing on `dev`.
+
 La [référence des commandes](docs/reference/commandes.md) précise les variantes. Après l'installation, ouvrez dev-doc/site/index.html pour parcourir les guides du framework. Les guides Prise en main sont aussi disponibles dans le [dépôt Back](https://github.com/Symsvel-Framework/symsvel-back/tree/main/docs/guides).
 
 ## Mainteneurs
