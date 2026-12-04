@@ -65,3 +65,8 @@ The CLI emits its own help, progress and error diagnostics in English, independe
 FR : en Setup local POSIX avec un compte PHP-FPM distinct, définir SYMSVEL_HTTP_USER si la détection est ambiguë. La finalisation Documents vérifie le propriétaire du stockage ; transférer uniquement le volume neuf et vide au compte HTTP avec l'administrateur système et qualifier le probe sous ce compte. permissions:fix ne change pas les droits documentaires.
 
 EN: on local POSIX Setup with a separate PHP-FPM account, set SYMSVEL_HTTP_USER when detection is ambiguous. Documents completion checks storage ownership; coordinate transfer of only a new empty volume to the HTTP account with the system administrator and qualify the probe under that account. permissions:fix does not change document permissions.
+
+
+FR : la préparation automatique locale du stockage est intégrée à create-project et setup sur POSIX. Autoriser ponctuellement le transfert si le terminal le demande ; après refus, reprendre avec symsvel setup. Aucun transfert de données existantes, aucune ACL partagée. Les versions antérieures et Windows conservent le parcours précédent.
+
+EN: automatic local storage preparation is integrated into create-project and setup on POSIX. Explicitly authorize the handoff if prompted in the terminal; after refusal, resume with symsvel setup. No existing data transfer or shared ACL. Older versions and Windows retain their previous flow.

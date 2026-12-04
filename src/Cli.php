@@ -388,8 +388,6 @@ HELP;
         }
         $port = (int) $matches[1];
         $url = 'http://127.0.0.1:'.$port.'/setup';
-        echo '[symsvel] Local wizard: '.$url.PHP_EOL;
-        echo '[symsvel] Server accessible only on this machine. Press Ctrl+C to stop.'.PHP_EOL;
         // Capture the CLI-resolved npm executable before the PHP web server starts.
         // The server environment can have a different PATH from the interactive shell.
         $npm = null;
@@ -407,17 +405,9 @@ HELP;
         if ($npm !== null) {
             $environment['SYMSVEL_SETUP_NPM'] = $npm;
         }
-        // The temporary wizard uses the developer UID. If a distinct PHP-FPM
-        // account is selected, the native Back must check document ownership
-        // before completing local Setup. Never trust an inherited wizard UID.
-        unset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID']);
-        if (is_file($backend.'/vendor/symsvel-framework/module-documents/back/src/DocumentsBundle.php')
-            && function_exists('posix_geteuid')) {
-            $http = RuntimePermissions::resolvePosixHttpAccount();
-            if ($http !== null && $http['uid'] !== posix_geteuid()) {
-                $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] = (string) $http['uid'];
-            }
-        }
+        $environment = self::prepareLocalDocumentWriter($backend, $environment);
+        echo '[symsvel] Local wizard: '.$url.PHP_EOL;
+        echo '[symsvel] Server accessible only on this machine. Press Ctrl+C to stop.'.PHP_EOL;
         $process = proc_open(
             [PHP_BINARY, '-S', '127.0.0.1:'.$port, '-t', 'public', 'public/index.php'],
             [0 => STDIN, 1 => STDOUT, 2 => STDERR],
@@ -431,6 +421,32 @@ HELP;
         self::openBrowser($url);
         $exitCode = proc_close($process);
         return $exitCode === 0 || $exitCode === 130 ? 0 : 1;
+    }
+
+    /** Delegate local storage preparation before opening the browser or starting PHP -S. */
+    private static function prepareLocalDocumentWriter(string $backend, array $environment): array
+    {
+        // Never trust a qualification indication inherited from the shell.
+        unset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'], $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED']);
+        if (!is_file($backend.'/vendor/symsvel-framework/module-documents/back/src/DocumentsBundle.php')
+            || !in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
+            || !function_exists('posix_geteuid')) {
+            return $environment;
+        }
+        $http = RuntimePermissions::resolvePosixHttpAccount();
+        $uid = $http['uid'] ?? posix_geteuid();
+        $launcher = $backend.'/vendor/symsvel-framework/tooling/bin/symsvel-local-document-storage.php';
+        if (is_file($launcher)) {
+            // Tooling owns validation, authorization and the physical probe.
+            // A nonzero status prevents opening the wizard; symsvel setup retries.
+            self::run([PHP_BINARY, $launcher, $backend, (string) $uid], $backend);
+            $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] = (string) $uid;
+            $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED'] = '1';
+        } elseif ($uid !== posix_geteuid()) {
+            // Preserve compatibility with previously released Tooling and Back.
+            $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] = (string) $uid;
+        }
+        return $environment;
     }
 
     /** Best-effort browser launch; the URL remains visible for headless environments. */

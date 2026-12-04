@@ -68,6 +68,10 @@ expect(str_contains($setupSource, "'database_ready'"), 'Setup wizard must resume
 
 expect(str_contains($setupSource, 'SYMSVEL_SETUP_NPM'), 'Wizard must propagate resolved npm to PHP server');
 expect(str_contains($setupSource, '$environment,'), 'Wizard must pass explicit process environment');
+$documentPreflight = strpos($setupSource, 'self::prepareLocalDocumentWriter($backend, $environment)');
+$wizardStart = strpos($setupSource, '$process = proc_open(');
+expect($documentPreflight !== false && $wizardStart !== false && $documentPreflight < $wizardStart, 'Document storage must be qualified before the wizard opens');
+expect(str_contains($setupSource, 'symsvel-local-document-storage.php'), 'CLI must delegate document preparation to Tooling');
 expect(!str_contains($setupSource, 'npm-trace.log') && !str_contains($setupSource, "var_export(getenv('PATH')"), 'Setup must not persist local environment traces');
 
 $temporary = sys_get_temp_dir().'/symsvel-cli-smoke-'.bin2hex(random_bytes(6));
