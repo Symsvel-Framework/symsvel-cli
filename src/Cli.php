@@ -210,12 +210,12 @@ HELP;
                 }
                 self::removeUpstreamGit($backend.'/.git');
             }
-            // Defer builds from the first component clone through native module installation.
+            // Defer builds from component cloning through both installation stages.
             $previousDefer = getenv('SYMSVEL_DEFER_BUILDS');
             putenv('SYMSVEL_DEFER_BUILDS=1');
             try {
                 self::run([PHP_BINARY, 'bin/console', 'symsvel:install', '--components='.$components], $backend);
-                self::installNativeModules($backend, $dev, $components, $optional);
+                self::installProjectModules($backend, $dev, $components, $optional);
                 // Composer's post-update hook and this explicit synchronization
                 // both use the same deferred-build contract during bootstrap.
                 self::run([PHP_BINARY, 'scripts/symsvel-module-sync.php'], $backend);
@@ -397,9 +397,15 @@ HELP;
     }
 
     /** @param list<string> $optional */
-    private static function installNativeModules(string $backend, bool $dev, string $components, array $optional = []): void
+    private static function installProjectModules(string $backend, bool $dev, string $components, array $optional): void
     {
-        $modules = array_values(array_unique([...self::nativeModules($backend, $components), ...$optional]));
+        self::installNativeModules($backend, $dev, $components);
+        self::installOptionalModules($backend, $dev, $optional);
+    }
+
+    private static function installNativeModules(string $backend, bool $dev, string $components): void
+    {
+        $modules = self::nativeModules($backend, $components);
         foreach ($modules as $package) {
             if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9-]*$~D', $package)) {
                 throw new \RuntimeException('Invalid native module in manifest.');
@@ -414,6 +420,27 @@ HELP;
             }
         $constraints = array_map(static fn (string $package): string => $dev ? $package.':dev-dev' : $package, $modules);
         self::run(array_merge([PHP_BINARY, $launcher, 'require'], $constraints, ['--bootstrap']), $backend);
+    }
+
+    /** @param list<string> $modules */
+    private static function installOptionalModules(string $backend, bool $dev, array $modules): void
+    {
+        if ($modules === []) {
+            return;
+        }
+        // Old stable Tooling must never be given an unsupported bootstrap mode.
+        $guard = $backend.'/vendor/symsvel-framework/tooling/src/Composer/OptionalBootstrapGuard.php';
+        $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
+        if (!is_file($guard) || !is_file($launcher)) {
+            throw new \RuntimeException(OptionalModuleCatalogue::translator()->trans('optional_bootstrap_unavailable'));
+        }
+        foreach ($modules as $package) {
+            if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9]*(?:-[a-z0-9]+)*$~D', $package)) {
+                throw new \RuntimeException(OptionalModuleCatalogue::incompatible());
+            }
+        }
+        $constraints = array_map(static fn (string $package): string => $dev ? $package.':dev-dev' : $package, array_values(array_unique($modules)));
+        self::run(array_merge([PHP_BINARY, $launcher, 'require'], $constraints, ['--bootstrap-optional']), $backend);
     }
 
     /**

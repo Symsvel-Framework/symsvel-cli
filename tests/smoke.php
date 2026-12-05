@@ -284,11 +284,43 @@ PHP);
     $invocation = json_decode((string) file_get_contents($backend.'/native-invocation.json'), true, 512, JSON_THROW_ON_ERROR);
     expect($invocation === ['require', 'symsvel-framework/module-admins:dev-dev', 'symsvel-framework/module-roles:dev-dev', '--bootstrap'], 'Native batch bootstrap invocation mismatch');
     unlink($backend.'/native-invocation.json');
-    // Optional public packages share the same transaction and channel.
-    $installNative->invoke(null, $backend, true, 'all', ['symsvel-framework/module-demo']);
-    $invocation = json_decode((string) file_get_contents($backend.'/native-invocation.json'), true, 512, JSON_THROW_ON_ERROR);
-    expect($invocation === ['require', 'symsvel-framework/module-admins:dev-dev', 'symsvel-framework/module-roles:dev-dev', 'symsvel-framework/module-demo:dev-dev', '--bootstrap'], 'Optional batch bootstrap mismatch');
-    unlink($backend.'/native-invocation.json');
+    // Native first, optional second; failure in the first must stop the second.
+    $guard = $backend.'/vendor/symsvel-framework/tooling/src/Composer/OptionalBootstrapGuard.php';
+    mkdir(dirname($guard), 0775, true);
+    file_put_contents($guard, '<?php // capability fixture');
+    $originalLauncher = file_get_contents($launcher);
+    file_put_contents($launcher, <<<'PHP'
+<?php
+$arguments = array_slice($argv, 1);
+file_put_contents(dirname(__DIR__).'/bootstrap-invocations.jsonl', json_encode($arguments, JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND);
+if (file_exists(dirname(__DIR__).'/fail-native') && in_array('--bootstrap', $arguments, true)) exit(17);
+PHP
+    );
+    $installProjectModules = new ReflectionMethod(\SymSvelCli\Cli::class, 'installProjectModules');
+    foreach ([true, false] as $devMode) {
+        $suffix = $devMode ? ':dev-dev' : '';
+        $installProjectModules->invoke(null, $backend, $devMode, 'all', ['symsvel-framework/module-demo']);
+        $calls = array_map(static fn (string $line): array => json_decode($line, true, 512, JSON_THROW_ON_ERROR), file($backend.'/bootstrap-invocations.jsonl', FILE_IGNORE_NEW_LINES));
+        expect($calls === [
+            ['require', 'symsvel-framework/module-admins'.$suffix, 'symsvel-framework/module-roles'.$suffix, '--bootstrap'],
+            ['require', 'symsvel-framework/module-demo'.$suffix, '--bootstrap-optional'],
+        ], 'Native and optional bootstrap stages must remain separate and ordered');
+        unlink($backend.'/bootstrap-invocations.jsonl');
+    }
+    $installProjectModules->invoke(null, $backend, true, 'all', []);
+    $calls = file($backend.'/bootstrap-invocations.jsonl', FILE_IGNORE_NEW_LINES);
+    expect(count($calls) === 1 && str_contains($calls[0], '"--bootstrap"'), 'No optional transaction for an empty selection');
+    unlink($backend.'/bootstrap-invocations.jsonl');
+    touch($backend.'/fail-native');
+    try {
+        $installProjectModules->invoke(null, $backend, true, 'all', ['symsvel-framework/module-demo']);
+        throw new LogicException('Native failure accepted');
+    } catch (RuntimeException) {}
+    expect(count(file($backend.'/bootstrap-invocations.jsonl', FILE_IGNORE_NEW_LINES)) === 1, 'Optional transaction started after failed native bootstrap');
+    unlink($backend.'/fail-native');
+    unlink($backend.'/bootstrap-invocations.jsonl');
+    unlink($guard);
+    file_put_contents($launcher, $originalLauncher);
     // App-specific modules must not be installed when App is absent.
     file_put_contents($manifest, json_encode([
         'schema' => 1,
