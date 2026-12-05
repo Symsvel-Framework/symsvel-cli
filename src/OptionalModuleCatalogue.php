@@ -39,6 +39,11 @@ final class OptionalModuleCatalogue
         return [
             'en' => [
                 'initializing' => 'Initializing project...',
+                'acl_apache_ambiguous' => 'Apache workers detected without a PHP-FPM worker. Set SYMSVEL_HTTP_USER to the actual PHP HTTP account (or the CLI account for CLI-only use).',
+                'acl_fpm_ambiguous' => 'Multiple PHP-FPM accounts detected. Set SYMSVEL_HTTP_USER to the project PHP HTTP account, or use permissions:fix --http-user=ACCOUNT.',
+                'acl_cli_only' => 'No PHP-FPM or Apache worker detected; runtime prepared for the CLI only. External HTTP access has not been qualified. Set SYMSVEL_HTTP_USER before Setup or use permissions:fix --http-user=ACCOUNT.',
+                'acl_same_account' => 'CLI and PHP HTTP use the same account; no additional ACLs.',
+                'acl_applied' => 'Runtime CLI/HTTP ACLs: %cli% / %http% (var/cache and var/log).',
                 'heading' => 'Select optional modules:',
                 'prompt' => 'Enter comma-separated numbers (Enter = none): ',
                 'keys' => 'Up/Down: navigate · Space: toggle',
@@ -55,6 +60,11 @@ final class OptionalModuleCatalogue
             ],
             'fr' => [
                 'initializing' => 'Initialisation du projet...',
+                'acl_apache_ambiguous' => 'Processus Apache détectés sans processus PHP-FPM. Définissez SYMSVEL_HTTP_USER avec le compte PHP HTTP réel (ou celui de la CLI pour un usage CLI seul).',
+                'acl_fpm_ambiguous' => 'Plusieurs comptes PHP-FPM détectés. Définissez SYMSVEL_HTTP_USER avec le compte PHP HTTP du projet ou utilisez permissions:fix --http-user=COMPTE.',
+                'acl_cli_only' => 'Aucun processus PHP-FPM ni Apache détecté ; runtime préparé pour la CLI uniquement. Accès HTTP externe non qualifié. Définissez SYMSVEL_HTTP_USER avant le Setup ou utilisez permissions:fix --http-user=COMPTE.',
+                'acl_same_account' => 'La CLI et PHP HTTP utilisent le même compte ; aucune ACL supplémentaire.',
+                'acl_applied' => 'ACL runtime CLI/HTTP : %cli% / %http% (var/cache et var/log).',
                 'heading' => 'Sélectionnez les modules optionnels :',
                 'prompt' => 'Saisissez les numéros séparés par des virgules (Entrée = aucun) : ',
                 'keys' => 'Haut/Bas : naviguer · Espace : cocher',

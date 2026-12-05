@@ -21,6 +21,31 @@ final class RuntimePermissions
         return array_values(array_unique($ids));
     }
 
+    /** Apache workers alone do not prove which SAPI executes this project's PHP. */
+    public static function hasApacheWorkers(string $processes): bool
+    {
+        foreach (preg_split('/\R/', $processes) ?: [] as $line) {
+            if (preg_match('~^\s*(\d+)\s+(?:\S*/)?(?:apache2|httpd)(?:\s|$)~D', $line, $match)
+                && (int) $match[1] > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function message(string $key, array $parameters = []): string
+    {
+        require_once __DIR__.'/OptionalModuleCatalogue.php';
+        $autoload = dirname(__DIR__).'/vendor/autoload.php';
+        if (is_file($autoload)) {
+            require_once $autoload;
+        }
+        if (!class_exists(\Symfony\Component\Translation\Translator::class)) {
+            throw new \RuntimeException(OptionalModuleCatalogue::runtimeUnavailable());
+        }
+        return OptionalModuleCatalogue::translator()->trans($key, $parameters);
+    }
+
     /** Resolve the configured or uniquely detected non-root HTTP account without changing ACLs. */
     public static function resolvePosixHttpAccount(?string $httpUser = null): ?array
     {
@@ -45,12 +70,16 @@ final class RuntimePermissions
         } else {
             // Darwin comm is a truncated process title, not a reliable executable name.
             // Request only effective UID and full, untruncated arguments on both systems.
-            $ids = self::workerIds(self::command(['ps', '-axww', '-o', 'uid=', '-o', 'args=']));
+            $processes = self::command(['ps', '-axww', '-o', 'uid=', '-o', 'args=']);
+            $ids = self::workerIds($processes);
             if ($ids === []) {
+                if (self::hasApacheWorkers($processes)) {
+                    throw new \RuntimeException(self::message('acl_apache_ambiguous'));
+                }
                 return null;
             }
             if (count($ids) !== 1) {
-                throw new \RuntimeException('Multiple PHP-FPM accounts detected; specify the project account with --http-user=ACCOUNT.');
+                throw new \RuntimeException(self::message('acl_fpm_ambiguous'));
             }
             $http = posix_getpwuid($ids[0]);
             if ($http === false) {
@@ -81,13 +110,6 @@ final class RuntimePermissions
             throw new \RuntimeException('CLI user not found.');
         }
         $http = self::resolvePosixHttpAccount($httpUser);
-        if ($http === null) {
-            return 'No PHP-FPM worker detected; if the HTTP server uses another account, run symsvel permissions:fix --http-user=ACCOUNT.';
-        }
-        if ($http['uid'] === $uid) {
-            return 'CLI and PHP HTTP use the same account; no additional ACLs.';
-        }
-
         // Validate the complete scope before changing any ACL. Do not follow
         // symlinks or modify hard-linked files, databases or private metadata.
         if (is_link($backend) || !is_dir($backend)) {
@@ -95,6 +117,15 @@ final class RuntimePermissions
         }
         $var = $backend.'/var';
         self::ensureDirectory($var);
+        foreach (['cache', 'log'] as $name) {
+            self::ensureDirectory($var.'/'.$name);
+        }
+        if ($http === null) {
+            return self::message('acl_cli_only');
+        }
+        if ($http['uid'] === $uid) {
+            return self::message('acl_same_account');
+        }
         $directories = [];
         $files = [];
         foreach (['cache', 'log'] as $name) {
@@ -143,7 +174,7 @@ final class RuntimePermissions
             }
         }
 
-        return 'Runtime CLI/HTTP ACLs: '.$cli['name'].' / '.$http['name'].' (var/cache and var/log).';
+        return self::message('acl_applied', ['%cli%' => $cli['name'], '%http%' => $http['name']]);
     }
 
     /** Windows: explicit account, scoped NTFS ACLs; no automatic service guessing. */

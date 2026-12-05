@@ -27,6 +27,16 @@ check(RuntimePermissions::workerIds("    0 php-fpm: master process (/opt/homebre
 check(RuntimePermissions::workerIds("0 php-fpm: master process\n33 php-fpm: pool www\n33 php-fpm8.4: pool www\n999 bash php-fpm: pool bogus\n44 php-fpm: pool other\n") === [33, 44], 'Linux workers, deduplication and ambiguity');
 check(RuntimePermissions::workerIds("0 php-fpm: master process\n0 php-fpm: pool root\n33 grep php-fpm: pool www\n") === [], 'Master, root and unrelated commands must not be selected');
 
+check(RuntimePermissions::hasApacheWorkers("0 /usr/sbin/httpd -k start\n70 /opt/homebrew/opt/httpd/bin/httpd -k start\n"), 'Apache macOS worker');
+check(RuntimePermissions::hasApacheWorkers("33 /usr/sbin/apache2 -k start\n"), 'Apache Linux worker');
+check(!RuntimePermissions::hasApacheWorkers("0 /usr/sbin/httpd -k start\n42 grep apache2\n42 bash httpd\n"), 'Apache master and unrelated commands must not qualify');
+
+// Native translator must provide complete and matching permission messages.
+$catalogue = \SymSvelCli\OptionalModuleCatalogue::messages();
+foreach (['acl_apache_ambiguous', 'acl_fpm_ambiguous', 'acl_cli_only', 'acl_same_account', 'acl_applied'] as $key) {
+    check(isset($catalogue['en'][$key], $catalogue['fr'][$key]) && $catalogue['en'][$key] !== $catalogue['fr'][$key], 'Missing localized ACL message: '.$key);
+}
+
 // Real multi-user test on CI; no sudo or account creation in product code.
 $http = getenv('SYMSVEL_ACL_TEST_HTTP_USER');
 if ($http === false || $http === '') {
@@ -60,7 +70,24 @@ try {
         putenv('SYMSVEL_HTTP_USER');
         check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Setup writer detection must reuse the native FPM account resolver');
         $message = RuntimePermissions::prepare($root);
-        check(str_contains($message, 'Runtime CLI/HTTP ACLs:') && str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
+        check(str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
+        file_put_contents($ps, "#!/bin/sh\nprintf '%s\\n' '0 /usr/sbin/httpd -k start' '".$account['uid']." /usr/sbin/httpd -k start'\n");
+        $refused = false;
+        try {
+            RuntimePermissions::resolvePosixHttpAccount();
+        } catch (RuntimeException $error) {
+            $refused = str_contains($error->getMessage(), 'SYMSVEL_HTTP_USER');
+        }
+        check($refused, 'Apache-only detection must require an explicit PHP identity');
+        putenv('SYMSVEL_HTTP_USER='.$http);
+        check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Explicit account must override Apache ambiguity');
+        putenv('SYMSVEL_HTTP_USER');
+        file_put_contents($ps, "#!/bin/sh\nexit 0\n");
+        check(RuntimePermissions::resolvePosixHttpAccount() === null, 'No HTTP worker must preserve CLI-only setup');
+        $cliOnly = $root.'/cli-only';
+        mkdir($cliOnly);
+        RuntimePermissions::prepare($cliOnly);
+        check(is_dir($cliOnly.'/var/cache') && is_dir($cliOnly.'/var/log'), 'CLI-only setup must create runtime anchors');
     } finally {
         putenv($oldPath === false ? 'PATH' : 'PATH='.$oldPath);
         putenv($oldHttpUser === false ? 'SYMSVEL_HTTP_USER' : 'SYMSVEL_HTTP_USER='.$oldHttpUser);

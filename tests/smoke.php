@@ -43,6 +43,10 @@ $permissionSource = (string) file_get_contents(dirname(__DIR__).'/src/Cli.php');
 $aclPosition = strpos($permissionSource, 'RuntimePermissions::prepare($backend)');
 $installPosition = strpos($permissionSource, "self::run(['composer', 'install'");
 expect($aclPosition !== false && $installPosition !== false && $aclPosition < $installPosition, 'ACL preparation must precede Composer install');
+expect(!str_contains($permissionSource, 'Run symsvel permissions:fix before HTTP use.'), 'ACL preparation failure must not be swallowed');
+$identityPosition = strpos($permissionSource, 'RuntimePermissions::resolvePosixHttpAccount();');
+$createPosition = strpos($permissionSource, 'self::run($create, getcwd());');
+expect($identityPosition !== false && $createPosition !== false && $identityPosition < $createPosition, 'HTTP identity ambiguity must be refused before project creation');
 
 // Regression: the explicit post-install module sync must remain inside the
 // SYMSVEL_DEFER_BUILDS scope, otherwise it starts all Svelte builds before setup.

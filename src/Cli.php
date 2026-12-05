@@ -106,6 +106,7 @@ HELP;
             throw new \RuntimeException('SymSvel project not found.');
         }
         $user = $args === [] ? null : substr($args[0], strlen('--http-user='));
+        self::prepareSelectionRuntime();
         echo '[symsvel] '.RuntimePermissions::prepare($backend, $user).PHP_EOL;
         return 0;
     }
@@ -150,10 +151,12 @@ HELP;
             throw new \RuntimeException('Destination already exists: '.$directory.' (no automatic deletion).');
         }
         self::assertRequirements(true, true);
+        self::prepareSelectionRuntime();
+        // Refuse ambiguous HTTP identity before creating the destination.
+        RuntimePermissions::resolvePosixHttpAccount();
         // Gather all optional choices before creating or installing anything in the project.
         $optional = [];
         if ($requestedModules !== 'none' && ($requestedModules !== null || OptionalModuleCatalogue::interactive())) {
-            self::prepareSelectionRuntime();
             $optional = OptionalModuleCatalogue::select($dev, $components, [], $requestedModules);
         }
         $create = ['composer', 'create-project', '--prefer-source', '--keep-vcs', '--no-install'];
@@ -176,11 +179,7 @@ HELP;
             // authority. Reconcile with the actual checked-out Back manifest.
             $optional = self::reconcileOptionalModules($backend, $components, $optional);
             // Install inheritable runtime ACLs before Composer can warm the cache.
-            try {
-                echo '[symsvel] '.RuntimePermissions::prepare($backend).PHP_EOL;
-            } catch (\RuntimeException $error) {
-                fwrite(STDERR, '[symsvel] Local ACLs: '.$error->getMessage().' Run symsvel permissions:fix before HTTP use.'.PHP_EOL);
-            }
+            echo '[symsvel] '.RuntimePermissions::prepare($backend).PHP_EOL;
             // Keep only the skeleton as a source checkout. Dependencies retain
             // normal dist installation rather than cloning every Git repository.
             self::run(['composer', 'install', '--prefer-dist', '--no-interaction'], $backend);
@@ -496,6 +495,7 @@ HELP;
         if ($npm !== null) {
             $environment['SYMSVEL_SETUP_NPM'] = $npm;
         }
+        self::prepareSelectionRuntime();
         $environment = self::prepareLocalDocumentWriter($backend, $environment);
         echo '[symsvel] Local wizard: '.$url.PHP_EOL;
         echo '[symsvel] Server accessible only on this machine. Press Ctrl+C to stop.'.PHP_EOL;
