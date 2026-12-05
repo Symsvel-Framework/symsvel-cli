@@ -82,3 +82,7 @@ EN: `create-project` offers compatible public modules after initial Composer boo
 FR : le format de découverte reconnaît le nom Satis natif `include/all$<sha1>.json` (ainsi que la variante sans signe dollar). Le test utilise le nom natif et vérifie l'empreinte avant lecture des données.
 
 EN: discovery accepts the native Satis `include/all$<sha1>.json` name (and the variant without a dollar sign). The fixture uses the native name and verifies the digest before reading package metadata.
+
+FR : le fixture de catalogue utilise littéralement le caractère dollar Satis, sans modifier la règle de découverte.
+
+EN: the catalogue fixture preserves the literal Satis dollar character without changing discovery policy.
