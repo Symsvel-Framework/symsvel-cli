@@ -33,11 +33,6 @@ final class TerminalChecklist
             if (!$active) return;
             $active = false;
             self::stty([$saved]);
-            // Darwin sets PENDIN on the transition back to canonical mode.
-            // Reapply the original state without another mode transition.
-            if (PHP_OS_FAMILY === 'Darwin') {
-                self::stty([$saved]);
-            }
             fwrite(STDOUT, "\033[?25h");
         };
         register_shutdown_function($restore);

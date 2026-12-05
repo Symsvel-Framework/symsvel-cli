@@ -6,6 +6,7 @@ import pty
 import select
 import struct
 import subprocess
+import sys
 import termios
 import time
 from pathlib import Path
@@ -42,7 +43,21 @@ def scenario(keys, status, marker):
         if status == 0 and b"module-12" in marker:
             assert "12/15 · 2 selected".encode() in output, bytes(output)
         after = termios.tcgetattr(slave)
-        assert after == before, ("Terminal attributes were not restored", before, after, bytes(output)[-600:])
+        # Darwin's line discipline sets PENDIN on return to canonical mode.
+        # It is kernel-managed state, not an altered persistent setting.
+        # Require every other attribute to match, then prove a real canonical
+        # input/echo round trip clears PENDIN and restores the entire snapshot.
+        expected = before[:]
+        if sys.platform == "darwin" and after != before:
+            expected[3] |= getattr(termios, "PENDIN", 0x20000000)
+        assert after == expected, ("Terminal attributes were not restored", before, after, bytes(output)[-600:])
+        probe = b"terminal-restored\n"
+        os.write(master, probe)
+        assert select.select([slave], [], [], 2)[0], "Canonical input not restored"
+        assert os.read(slave, 1024) == probe, "Unexpected pending or missing input"
+        assert select.select([master], [], [], 2)[0], "Terminal echo not restored"
+        assert b"terminal-restored" in os.read(master, 8192), "Terminal echo not restored"
+        assert termios.tcgetattr(slave) == before, "Terminal state did not return to exact snapshot after canonical input"
         assert b"\x1b[?25h" in output, "Cursor was not restored"
     finally:
         if process.poll() is None:

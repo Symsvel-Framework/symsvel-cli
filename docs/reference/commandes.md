@@ -98,6 +98,6 @@ EN: CLI dependencies are pinned by its own Composer-generated composer.lock. Com
 
 FR : les diagnostics du test PTY distinguent les attributs avant/après en cas d'échec de restauration. EN: PTY failure diagnostics identify before/after attributes without weakening the assertion.
 
-FR : sur Darwin, le retour au mode canonique positionne transitoirement PENDIN ; réappliquer les attributs sauvegardés une seconde fois après la transition permet de conserver la comparaison intégrale termios avant/après. Les instructions tiennent sur deux lignes et le compteur n'utilise pas le séparateur de pluriels du traducteur Symfony.
+FR : sur Darwin, le retour au mode canonique positionne transitoirement PENDIN, état du noyau documenté par stty/termios. Une seconde restauration stty ne supprime pas cet état. La qualification exige l'égalité de tous les autres attributs, puis une saisie canonique réelle avec écho et l'égalité intégrale du snapshot après lecture. Les instructions tiennent sur deux lignes et le compteur n'utilise pas le séparateur de pluriels du traducteur Symfony.
 
-EN: Darwin temporarily sets PENDIN on return to canonical mode; reapplying the saved attributes after the transition preserves the full before/after termios comparison. Key instructions span two lines and the position counter avoids Symfony's plural separator.
+EN: Darwin temporarily sets the kernel-managed PENDIN state on return to canonical mode, as documented by stty/termios. Reapplying stty does not clear it. Qualification requires equality of all other attributes, then a real canonical input with echo and full snapshot equality after the read. Key instructions span two lines and the position counter avoids Symfony's plural separator.
