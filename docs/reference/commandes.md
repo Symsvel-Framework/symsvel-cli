@@ -95,3 +95,5 @@ EN: Symfony Console, HttpClient and Translation are CLI-owned Composer dependenc
 FR : les versions de la CLI sont verrouillées par son propre composer.lock, généré par Composer en CI. Les vérifications Composer validate/audit et les tests de terminal font partie de la CI/release. Le test d'exclusion des modules natifs charge explicitement les dépendances CLI.
 
 EN: CLI dependencies are pinned by its own Composer-generated composer.lock. Composer validate/audit and terminal checks are part of CI/release. The native exclusion fixture explicitly loads CLI dependencies.
+
+FR : les diagnostics du test PTY distinguent les attributs avant/après en cas d'échec de restauration. EN: PTY failure diagnostics identify before/after attributes without weakening the assertion.

@@ -39,7 +39,8 @@ def scenario(keys, status, marker):
         assert sent, bytes(output)
         assert process.poll() == status, (process.poll(), bytes(output))
         assert marker in output, bytes(output)
-        assert termios.tcgetattr(slave) == before, "Terminal attributes were not restored"
+        after = termios.tcgetattr(slave)
+        assert after == before, ("Terminal attributes were not restored", before, after, bytes(output)[-600:])
         assert b"\x1b[?25h" in output, "Cursor was not restored"
     finally:
         if process.poll() is None:
