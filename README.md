@@ -26,6 +26,7 @@ macOS et Linux sont les parcours validés. Windows natif a passé le CT automati
 ~~~bash
 mkdir -p "$HOME/.local/bin"
 git clone --branch main https://github.com/Symsvel-Framework/symsvel-cli.git "$HOME/.local/symsvel-cli"
+composer --working-dir="$HOME/.local/symsvel-cli" install --no-interaction --no-plugins --no-scripts
 chmod +x "$HOME/.local/symsvel-cli/bin/symsvel"
 ln -s "$HOME/.local/symsvel-cli/bin/symsvel" "$HOME/.local/bin/symsvel"
 export PATH="$HOME/.local/bin:$PATH"
@@ -40,6 +41,7 @@ Dans PowerShell, après installation des prérequis documentés :
 
 ~~~powershell
 git clone --branch dev https://github.com/Symsvel-Framework/symsvel-cli.git "$HOME\symsvel-cli"
+composer --working-dir="$HOME\symsvel-cli" install --no-interaction --no-plugins --no-scripts
 $env:Path = "$HOME\symsvel-cli\bin;$env:Path"
 symsvel doctor
 ~~~
@@ -50,6 +52,7 @@ Si la CLI est déjà installée, ne la clonez pas de nouveau. Depuis son dossier
 cd "$HOME\symsvel-cli"
 git switch dev
 git pull --ff-only
+composer install --no-interaction --no-plugins --no-scripts
 $env:Path = "$HOME\symsvel-cli\bin;$env:Path"
 symsvel doctor
 ~~~

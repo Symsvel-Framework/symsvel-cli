@@ -257,7 +257,10 @@ HELP;
         if (!is_file($autoload)) {
             // Existing git installations need no extra manual step on first use.
             // Composer is already required; no CLI plugins or scripts run.
-            self::run(['composer', 'install', '--no-interaction', '--no-plugins', '--no-scripts', '--prefer-dist', '--no-progress'], $root);
+            self::run(['composer', 'install', '--no-interaction', '--no-plugins', '--no-scripts', '--prefer-dist', '--no-progress'], $root, [
+                'COMPOSER' => $root.'/composer.json',
+                'COMPOSER_VENDOR_DIR' => $root.'/vendor',
+            ]);
         }
         require_once $autoload;
         if (!class_exists(\Symfony\Component\Console\Terminal::class)

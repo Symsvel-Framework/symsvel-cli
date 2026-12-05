@@ -29,6 +29,8 @@ jobs:
           php -l src/Cli.php
           php -l tests/smoke.php
           composer install --no-interaction --no-plugins --no-scripts --prefer-dist
+          composer validate --no-check-publish
+          composer audit --locked
           php tests/smoke.php
           php tests/optional-modules.php
           python3 tests/terminal-checklist.py

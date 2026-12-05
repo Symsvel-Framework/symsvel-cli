@@ -321,6 +321,7 @@ PHP);
     }
     unlink($launcher);
     rmdir($backend.'/scripts');
+    require_once dirname(__DIR__).'/vendor/autoload.php';
     $reconcile = new ReflectionMethod(\SymSvelCli\Cli::class, 'reconcileOptionalModules');
     expect($reconcile->invoke(null, $backend, 'all', ['symsvel-framework/module-documents', 'symsvel-framework/module-demo']) === ['symsvel-framework/module-demo'], 'Active native package must not be added as optional');
     try {

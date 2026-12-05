@@ -28,8 +28,8 @@ jobs:
           php -v
           php -r 'if (PHP_VERSION_ID < 80400 || PHP_VERSION_ID >= 80500) { fwrite(STDERR, "PHP 8.4 required\n"); exit(1); }'
       - run: composer install --no-interaction --no-plugins --no-scripts --prefer-dist
-      - name: Record resolved CLI lock for review
-        run: php -r 'echo "CLI_LOCK_JSON=".json_encode(json_decode(file_get_contents("composer.lock"), true), JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).PHP_EOL;'
+      - run: composer validate --no-check-publish
+      - run: composer audit --locked
       - run: php -l bin/symsvel
       - run: php -l src/Cli.php
       - run: php -l tests/smoke.php
