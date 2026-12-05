@@ -1,0 +1,277 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SymSvelCli;
+
+use Symfony\Component\Console\Helper\QuestionHelper;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\ConsoleOutput;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Question\Question;
+use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Component\Translation\Loader\ArrayLoader;
+use Symfony\Component\Translation\Translator;
+
+/** Read-only discovery of the public Satis catalogue; never resolves dependencies. */
+final class OptionalModuleCatalogue
+{
+    private const PREFIX = 'symsvel-framework/module-';
+    private const MAX_BYTES = 16 * 1024 * 1024;
+
+    public static function interactive(): bool
+    {
+        return function_exists('stream_isatty') && stream_isatty(STDIN) && stream_isatty(STDOUT);
+    }
+
+    public static function locale(): string
+    {
+        $value = getenv('LC_ALL') ?: (getenv('LC_MESSAGES') ?: (getenv('LANG') ?: 'en'));
+        return preg_match('/^fr(?:$|[_\-.@])/i', $value) ? 'fr' : 'en';
+    }
+
+    public static function messages(): array
+    {
+        return [
+            'en' => [
+                'initializing' => 'Initializing project...',
+                'heading' => 'Select optional modules:',
+                'prompt' => 'Enter comma-separated numbers (Enter = none): ',
+                'unavailable' => 'Optional module catalogue unavailable. Continuing with native modules only.',
+                'required_catalogue' => 'Unable to verify the requested optional modules in the public catalogue.',
+                'invalid_selection' => 'Unknown or incompatible optional module selection. Choose only listed modules.',
+                'empty' => 'No compatible optional modules are published on this channel.',
+                'selected' => 'Optional modules selected: %count%',
+            ],
+            'fr' => [
+                'initializing' => 'Initialisation du projet...',
+                'heading' => 'Sélectionnez les modules optionnels :',
+                'prompt' => 'Saisissez les numéros séparés par des virgules (Entrée = aucun) : ',
+                'unavailable' => 'Catalogue des modules optionnels indisponible. Installation des seuls modules natifs.',
+                'required_catalogue' => 'Impossible de vérifier les modules optionnels demandés dans le catalogue public.',
+                'invalid_selection' => 'Sélection de modules optionnels inconnue ou incompatible. Choisissez uniquement les modules proposés.',
+                'empty' => 'Aucun module optionnel compatible publié sur ce canal.',
+                'selected' => 'Modules optionnels sélectionnés : %count%',
+            ],
+        ];
+    }
+
+    private static function translator(): Translator
+    {
+        $translator = new Translator(self::locale());
+        $translator->setFallbackLocales(['en']);
+        $translator->addLoader('array', new ArrayLoader());
+        foreach (self::messages() as $locale => $messages) {
+            $translator->addResource('array', $messages, $locale);
+        }
+        return $translator;
+    }
+
+    /** @return list<string> Composer package names, not repository URLs. */
+    public static function select(bool $dev, string $components, array $native, ?string $requested): array
+    {
+        if ($requested === 'none' || ($requested === null && !self::interactive())) {
+            return [];
+        }
+        $t = self::translator();
+        $out = new ConsoleOutput();
+        $out->writeln($t->trans('initializing'), OutputInterface::OUTPUT_RAW);
+        try {
+            $http = HttpClient::create(['timeout' => 5, 'max_duration' => 12, 'max_redirects' => 0]);
+            $origin = $dev ? 'https://packages-dev.symsvel.com/' : 'https://packages.symsvel.com/';
+            $read = static function (string $path) use ($http, $origin): string {
+                $response = $http->request('GET', $origin.$path, ['buffer' => false]);
+                if ($response->getStatusCode() !== 200) {
+                    $response->cancel();
+                    throw new \RuntimeException('catalogue_http');
+                }
+                $body = '';
+                foreach ($http->stream($response) as $chunk) {
+                    if ($chunk->isTimeout()) {
+                        $response->cancel();
+                        throw new \RuntimeException('catalogue_timeout');
+                    }
+                    $body .= $chunk->getContent();
+                    if (strlen($body) > self::MAX_BYTES) {
+                        $response->cancel();
+                        throw new \RuntimeException('catalogue_size');
+                    }
+                }
+                return $body;
+            };
+            $choices = self::discover($read, $dev, $components, $native, self::locale());
+        } catch (\Throwable) {
+            if ($requested !== null) {
+                throw new \RuntimeException($t->trans('required_catalogue'));
+            }
+            $out->writeln($t->trans('unavailable'), OutputInterface::OUTPUT_RAW);
+            return [];
+        }
+        try {
+            if ($requested !== null) {
+                $selected = self::slugs($requested, $choices);
+            } elseif ($choices === []) {
+                $out->writeln($t->trans('empty'), OutputInterface::OUTPUT_RAW);
+                return [];
+            } else {
+                $out->writeln($t->trans('heading'), OutputInterface::OUTPUT_RAW);
+                foreach (array_values($choices) as $i => $item) {
+                    $out->writeln(sprintf('  [%d] [ ] %s  (%s)', $i + 1, $item['name'], $item['description']), OutputInterface::OUTPUT_RAW);
+                }
+                // Native Console handles input without raw terminal modes or
+                // platform-specific key readers. The checklist accepts numbers.
+                $question = new Question($t->trans('prompt'), '');
+                $question->setValidator(static function (mixed $answer) use ($choices, $t): array {
+                    try {
+                        return self::numbers((string) $answer, $choices);
+                    } catch (\InvalidArgumentException) {
+                        throw new \RuntimeException($t->trans('invalid_selection'));
+                    }
+                });
+                $question->setMaxAttempts(3);
+                $selected = (new QuestionHelper())->ask(new ArgvInput([]), $out, $question);
+                if (!is_array($selected)) {
+                    $selected = [];
+                }
+            }
+        } catch (\InvalidArgumentException) {
+            throw new \RuntimeException($t->trans('invalid_selection'));
+        }
+        $out->writeln($t->trans('selected', ['%count%' => count($selected)]), OutputInterface::OUTPUT_RAW);
+        return $selected;
+    }
+
+    /**
+     * Native Satis packages/includes format. Only its configured default
+     * content-addressed include paths may be fetched from the fixed origin.
+     * @param callable(string): string $read
+     * @return array<string, array{name:string,description:string}>
+     */
+    public static function discover(callable $read, bool $dev, string $components, array $native, string $locale): array
+    {
+        $root = self::decode($read('packages.json'));
+        $packages = $root['packages'] ?? [];
+        $includes = $root['includes'] ?? [];
+        if (!is_array($packages) || !is_array($includes) || count($includes) > 8
+            || ($packages === [] && $includes === [])) {
+            throw new \RuntimeException('catalogue_shape');
+        }
+        foreach ($includes as $path => $hash) {
+            if (!is_string($path) || !preg_match('~^include/all([a-f0-9]{40})\.json$~D', $path, $match)
+                || !is_array($hash) || ($hash['sha1'] ?? null) !== $match[1]) {
+                throw new \RuntimeException('catalogue_include');
+            }
+            $body = $read($path);
+            if (!hash_equals($match[1], sha1($body))) {
+                throw new \RuntimeException('catalogue_hash');
+            }
+            $included = self::decode($body)['packages'] ?? null;
+            if (!is_array($included)) {
+                throw new \RuntimeException('catalogue_shape');
+            }
+            foreach ($included as $package => $versions) {
+                if (!is_array($versions) || isset($packages[$package])) {
+                    throw new \RuntimeException('catalogue_duplicate');
+                }
+                $packages[$package] = $versions;
+            }
+        }
+
+        $scopes = match ($components) {
+            'all' => ['bo', 'app', 'front'],
+            'app' => ['bo', 'app'],
+            'front' => ['bo', 'front'],
+            'bo' => ['bo'],
+            default => throw new \InvalidArgumentException('catalogue_components'),
+        };
+        $choices = [];
+        foreach ($packages as $package => $versions) {
+            if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9-]*$~D', $package)
+                || in_array($package, $native, true) || !is_array($versions)) {
+                continue;
+            }
+            $latest = null;
+            foreach ($versions as $version) {
+                if (!is_array($version) || ($version['name'] ?? null) !== $package) {
+                    continue;
+                }
+                $normalized = $version['version_normalized'] ?? '';
+                if (!is_string($normalized) || ($dev ? $normalized !== 'dev-dev' : !preg_match('/^\d+\.\d+\.\d+\.\d+$/D', $normalized))) {
+                    continue;
+                }
+                if ($latest === null || version_compare($normalized, $latest['version_normalized'], '>')) {
+                    $latest = $version;
+                }
+            }
+            $meta = $latest['extra']['symsvel-module']['catalogue'] ?? null;
+            if (!is_array($meta) || ($meta['schema'] ?? null) !== 1) {
+                continue;
+            }
+            $requires = $meta['requiresAny'] ?? null;
+            if (!is_array($requires) || !array_is_list($requires) || array_filter($requires, static fn ($v) => !in_array($v, ['bo', 'app', 'front'], true))
+                || ($requires !== [] && array_intersect($requires, $scopes) === [])) {
+                continue;
+            }
+            $name = self::label($meta['name'] ?? null, $locale);
+            $description = self::label($meta['description'] ?? null, $locale);
+            if ($name !== null && $description !== null) {
+                $choices[substr($package, strlen(self::PREFIX))] = ['name' => $name, 'description' => $description];
+            }
+        }
+        ksort($choices, SORT_STRING);
+        return $choices;
+    }
+
+    private static function decode(string $body): array
+    {
+        if (strlen($body) > self::MAX_BYTES) {
+            throw new \RuntimeException('catalogue_size');
+        }
+        $data = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
+        if (!is_array($data)) {
+            throw new \RuntimeException('catalogue_shape');
+        }
+        return $data;
+    }
+
+    private static function label(mixed $value, string $locale): ?string
+    {
+        if (!is_array($value)) {
+            return null;
+        }
+        $text = $value[$locale] ?? $value['en'] ?? null;
+        if (!is_string($text) || trim($text) === '' || strlen($text) > 500 || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $text) !== 0) {
+            return null;
+        }
+        return $text;
+    }
+
+    /** @return list<string> */
+    public static function slugs(string $selection, array $choices): array
+    {
+        if ($selection === 'none') return [];
+        $result = [];
+        foreach (explode(',', $selection) as $slug) {
+            $slug = trim($slug);
+            if (!isset($choices[$slug])) throw new \InvalidArgumentException('catalogue_selection');
+            $result[] = self::PREFIX.$slug;
+        }
+        return array_values(array_unique($result));
+    }
+
+    /** @return list<string> */
+    public static function numbers(string $selection, array $choices): array
+    {
+        if (trim($selection) === '') return [];
+        $keys = array_keys($choices);
+        $slugs = [];
+        foreach (explode(',', $selection) as $number) {
+            $number = trim($number);
+            if (!preg_match('/^[1-9]\d{0,5}$/D', $number) || !isset($keys[(int) $number - 1])) {
+                throw new \InvalidArgumentException('catalogue_selection');
+            }
+            $slugs[] = $keys[(int) $number - 1];
+        }
+        return self::slugs(implode(',', $slugs), $choices);
+    }
+}

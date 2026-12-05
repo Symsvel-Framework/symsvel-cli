@@ -278,6 +278,11 @@ PHP);
     $invocation = json_decode((string) file_get_contents($backend.'/native-invocation.json'), true, 512, JSON_THROW_ON_ERROR);
     expect($invocation === ['require', 'symsvel-framework/module-admins:dev-dev', 'symsvel-framework/module-roles:dev-dev', '--bootstrap'], 'Native batch bootstrap invocation mismatch');
     unlink($backend.'/native-invocation.json');
+    // Optional public packages share the same transaction and channel.
+    $installNative->invoke(null, $backend, true, 'all', ['symsvel-framework/module-demo']);
+    $invocation = json_decode((string) file_get_contents($backend.'/native-invocation.json'), true, 512, JSON_THROW_ON_ERROR);
+    expect($invocation === ['require', 'symsvel-framework/module-admins:dev-dev', 'symsvel-framework/module-roles:dev-dev', 'symsvel-framework/module-demo:dev-dev', '--bootstrap'], 'Optional batch bootstrap mismatch');
+    unlink($backend.'/native-invocation.json');
     // App-specific modules must not be installed when App is absent.
     file_put_contents($manifest, json_encode([
         'schema' => 1,

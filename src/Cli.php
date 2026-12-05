@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SymSvelCli;
 
+require_once __DIR__.'/OptionalModuleCatalogue.php';
+
 final class Cli
 {
     public static function main(array $args): int
@@ -44,7 +46,7 @@ Usage:
   symsvel setup:finalize
   symsvel documentation:sync   # Private BO index, manual maintenance
   symsvel documentation:build-dev # Rebuild the local MkDocs site
-  symsvel create-project --components=all|bo|app|front [--directory=backend] [--dev]
+  symsvel create-project --components=all|bo|app|front [--directory=backend] [--dev] [--modules=none|slug,slug]
   symsvel make:module <name> [--scopes=back,bo,app,front] [--vendor=symsvel-framework] [--workspace=path]
   symsvel module:migrate [MyModule] [--workspace=path]
   symsvel require <package> [constraint] [--bootstrap]
@@ -122,6 +124,7 @@ HELP;
         $components = 'all';
         $directory = 'backend';
         $dev = false;
+        $requestedModules = null;
         foreach ($args as $arg) {
             if ($arg === '--dev') {
                 $dev = true;
@@ -129,6 +132,8 @@ HELP;
                 $components = substr($arg, 13);
             } elseif (str_starts_with($arg, '--directory=')) {
                 $directory = substr($arg, 12);
+            } elseif (str_starts_with($arg, '--modules=') && $requestedModules === null) {
+                $requestedModules = substr($arg, 10);
             } else {
                 throw new \RuntimeException('Unknown option: '.$arg);
             }
@@ -194,12 +199,19 @@ HELP;
                 }
                 self::removeUpstreamGit($backend.'/.git');
             }
+            // Discover only public, compatible optional modules. Composer still
+            // owns dependency resolution and the existing bootstrap transaction.
+            $optional = [];
+            if ($requestedModules !== 'none' && ($requestedModules !== null || OptionalModuleCatalogue::interactive())) {
+                require_once $backend.'/vendor/autoload.php';
+                $optional = OptionalModuleCatalogue::select($dev, $components, self::nativeModules($backend, 'all'), $requestedModules);
+            }
             // Defer builds from the first component clone through native module installation.
             $previousDefer = getenv('SYMSVEL_DEFER_BUILDS');
             putenv('SYMSVEL_DEFER_BUILDS=1');
             try {
                 self::run([PHP_BINARY, 'bin/console', 'symsvel:install', '--components='.$components], $backend);
-                self::installNativeModules($backend, $dev, $components);
+                self::installNativeModules($backend, $dev, $components, $optional);
                 // Composer's post-update hook and this explicit synchronization
                 // both use the same deferred-build contract during bootstrap.
                 self::run([PHP_BINARY, 'scripts/symsvel-module-sync.php'], $backend);
@@ -312,11 +324,12 @@ HELP;
         }
     }
 
-    private static function installNativeModules(string $backend, bool $dev, string $components): void
+    /** @return list<string> */
+    private static function nativeModules(string $backend, string $components): array
     {
         $manifest = $backend.'/config/symsvel-native-modules.json';
         if (!is_file($manifest)) {
-            return;
+            return [];
         }
         $config = json_decode((string) file_get_contents($manifest), true, 512, JSON_THROW_ON_ERROR);
         if (($config['schema'] ?? null) !== 1) {
@@ -336,6 +349,18 @@ HELP;
             }
         }
         $modules = array_values(array_unique($modules));
+        foreach ($modules as $package) {
+            if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9-]*$~D', $package)) {
+                throw new \RuntimeException('Invalid native module in manifest.');
+            }
+        }
+        return $modules;
+    }
+
+    /** @param list<string> $optional */
+    private static function installNativeModules(string $backend, bool $dev, string $components, array $optional = []): void
+    {
+        $modules = array_values(array_unique([...self::nativeModules($backend, $components), ...$optional]));
         foreach ($modules as $package) {
             if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9-]*$~D', $package)) {
                 throw new \RuntimeException('Invalid native module in manifest.');
