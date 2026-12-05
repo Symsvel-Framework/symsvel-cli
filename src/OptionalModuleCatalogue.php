@@ -157,7 +157,7 @@ final class OptionalModuleCatalogue
             throw new \RuntimeException('catalogue_shape');
         }
         foreach ($includes as $path => $hash) {
-            if (!is_string($path) || !preg_match('~^include/all([a-f0-9]{40})\.json$~D', $path, $match)
+            if (!is_string($path) || !preg_match('~^include/all\$?([a-f0-9]{40})\.json$~D', $path, $match)
                 || !is_array($hash) || ($hash['sha1'] ?? null) !== $match[1]) {
                 throw new \RuntimeException('catalogue_include');
             }
