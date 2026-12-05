@@ -134,6 +134,9 @@ EN: on macOS/Linux, create-project and setup delegate storage preparation to Too
 
 ### Optional public modules / Modules optionnels publics
 
-`symsvel create-project --components=all` presents a dynamic checklist from the matching public Satis catalogue in an interactive terminal. Use comma-separated numbers, or `--modules=brevo,google-login` for explicit selection, `--modules=none` to skip. The selected packages share the native bootstrap transaction. See [command reference](docs/reference/commandes.md).
+`symsvel create-project --components=all` presents a dynamic checklist from the matching public Satis catalogue in an interactive terminal. Use Up/Down and Space, then Enter, before project creation (numeric fallback on unsupported terminals and native Windows), or `--modules=brevo,google-login` for explicit selection, `--modules=none` to skip. The selected packages share the native bootstrap transaction. See [command reference](docs/reference/commandes.md).
 
-FR : la sélection dynamique des modules publics est proposée en terminal interactif, sur le canal choisi. Entrer les numéros séparés par des virgules, ou utiliser `--modules=brevo,google-login` pour automatiser la sélection, `--modules=none` pour l'ignorer. La transaction native reste unique. Voir la [référence des commandes](docs/reference/commandes.md).
+FR : la sélection dynamique des modules publics est proposée en terminal interactif, sur le canal choisi. Avant création : Haut/Bas, Espace, Entrée (sélection numérique en secours et sous Windows natif), ou utiliser `--modules=brevo,google-login` pour automatiser la sélection, `--modules=none` pour l'ignorer. La transaction native reste unique. Voir la [référence des commandes](docs/reference/commandes.md).
+
+
+FR / EN : les dépendances Symfony de la CLI sont installées séparément du projet avec `composer install --no-interaction --no-plugins --no-scripts` depuis le dossier CLI. La première sélection prépare automatiquement un vendor absent. / CLI Symfony dependencies are installed separately from the project with the same command in the CLI checkout; first selection automatically prepares a missing vendor.

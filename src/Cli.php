@@ -28,6 +28,8 @@ final class Cli
                 'require', 'remove' => self::composer($command, $args),
                 default => throw new \RuntimeException("Unknown command: $command"),
             };
+        } catch (OptionalSelectionCancelled $e) {
+            return 130;
         } catch (\Throwable $e) {
             fwrite(STDERR, "[symsvel] ".$e->getMessage().PHP_EOL);
             return 1;
@@ -148,6 +150,12 @@ HELP;
             throw new \RuntimeException('Destination already exists: '.$directory.' (no automatic deletion).');
         }
         self::assertRequirements(true, true);
+        // Gather all optional choices before creating or installing anything in the project.
+        $optional = [];
+        if ($requestedModules !== 'none' && ($requestedModules !== null || OptionalModuleCatalogue::interactive())) {
+            self::prepareSelectionRuntime();
+            $optional = OptionalModuleCatalogue::select($dev, $components, [], $requestedModules);
+        }
         $create = ['composer', 'create-project', '--prefer-source', '--keep-vcs', '--no-install'];
         if ($dev) {
             // Resolve the skeleton directly from GitHub, bypassing potentially stale Satis metadata.
@@ -164,6 +172,9 @@ HELP;
             throw new \RuntimeException('Project created, but bin/console not found. Destination retained: '.$directory);
         }
         try {
+            // Catalogue metadata is an explicit opt-in, not the native module
+            // authority. Reconcile with the actual checked-out Back manifest.
+            $optional = self::reconcileOptionalModules($backend, $components, $optional);
             // Install inheritable runtime ACLs before Composer can warm the cache.
             try {
                 echo '[symsvel] '.RuntimePermissions::prepare($backend).PHP_EOL;
@@ -198,13 +209,6 @@ HELP;
                     throw new \RuntimeException('Untrusted native Back Git metadata.');
                 }
                 self::removeUpstreamGit($backend.'/.git');
-            }
-            // Discover only public, compatible optional modules. Composer still
-            // owns dependency resolution and the existing bootstrap transaction.
-            $optional = [];
-            if ($requestedModules !== 'none' && ($requestedModules !== null || OptionalModuleCatalogue::interactive())) {
-                require_once $backend.'/vendor/autoload.php';
-                $optional = OptionalModuleCatalogue::select($dev, $components, self::nativeModules($backend, 'all'), $requestedModules);
             }
             // Defer builds from the first component clone through native module installation.
             $previousDefer = getenv('SYMSVEL_DEFER_BUILDS');
@@ -243,6 +247,38 @@ HELP;
         } finally {
             chdir($previousDirectory);
         }
+    }
+
+    /** CLI-owned Symfony components are independent of every generated project. */
+    private static function prepareSelectionRuntime(): void
+    {
+        $root = dirname(__DIR__);
+        $autoload = $root.'/vendor/autoload.php';
+        if (!is_file($autoload)) {
+            // Existing git installations need no extra manual step on first use.
+            // Composer is already required; no CLI plugins or scripts run.
+            self::run(['composer', 'install', '--no-interaction', '--no-plugins', '--no-scripts', '--prefer-dist', '--no-progress'], $root);
+        }
+        require_once $autoload;
+        if (!class_exists(\Symfony\Component\Console\Terminal::class)
+            || !class_exists(\Symfony\Component\HttpClient\HttpClient::class)
+            || !class_exists(\Symfony\Component\Translation\Translator::class)) {
+            throw new \RuntimeException(OptionalModuleCatalogue::runtimeUnavailable());
+        }
+    }
+
+    /** @param list<string> $optional @return list<string> */
+    private static function reconcileOptionalModules(string $backend, string $components, array $optional): array
+    {
+        if ($optional === []) {
+            return [];
+        }
+        $active = self::nativeModules($backend, $components);
+        $inactive = array_diff(self::nativeModules($backend, 'all'), $active);
+        if (array_intersect($optional, $inactive) !== []) {
+            throw new \RuntimeException(OptionalModuleCatalogue::incompatible());
+        }
+        return array_values(array_diff($optional, $active));
     }
 
     /**

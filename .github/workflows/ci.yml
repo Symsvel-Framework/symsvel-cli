@@ -27,12 +27,17 @@ jobs:
         run: |
           php -v
           php -r 'if (PHP_VERSION_ID < 80400 || PHP_VERSION_ID >= 80500) { fwrite(STDERR, "PHP 8.4 required\n"); exit(1); }'
+      - run: composer install --no-interaction --no-plugins --no-scripts --prefer-dist
+      - name: Record resolved CLI lock for review
+        run: php -r 'echo "CLI_LOCK_JSON=".json_encode(json_decode(file_get_contents("composer.lock"), true), JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).PHP_EOL;'
       - run: php -l bin/symsvel
       - run: php -l src/Cli.php
       - run: php -l tests/smoke.php
       - run: php tests/smoke.php
       - run: php -l src/OptionalModuleCatalogue.php
       - run: php tests/optional-modules.php
+      - run: php -l src/TerminalChecklist.php
+      - run: python3 tests/terminal-checklist.py
       - run: php -l src/RuntimePermissions.php
       - run: php -l tests/runtime-permissions.php
       - run: php tests/runtime-permissions.php
@@ -55,6 +60,8 @@ jobs:
           coverage: none
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y acl
+      - run: composer install --no-interaction --no-plugins --no-scripts --prefer-dist
+      - run: python3 tests/terminal-checklist.py
       - run: php tests/runtime-permissions.php
         env:
           SYMSVEL_ACL_TEST_HTTP_USER: ${{ matrix.http-user }}
@@ -77,6 +84,7 @@ jobs:
           python-version: '3.12'
       - run: php -l src/Cli.php
       - run: php -l src/RuntimePermissions.php
+      - run: composer install --no-interaction --no-plugins --no-scripts --prefer-dist
       - run: php tests/windows-smoke.php
       - run: php tests/optional-modules.php
       - run: .\bin\symsvel.cmd --version

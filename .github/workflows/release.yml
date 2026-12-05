@@ -28,7 +28,10 @@ jobs:
           php -l bin/symsvel
           php -l src/Cli.php
           php -l tests/smoke.php
+          composer install --no-interaction --no-plugins --no-scripts --prefer-dist
           php tests/smoke.php
+          php tests/optional-modules.php
+          python3 tests/terminal-checklist.py
       - name: Check tag matches advertised CLI version
         env:
           RELEASE_TAG: ${{ github.ref_name }}

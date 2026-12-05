@@ -13,6 +13,10 @@ use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\Translation\Loader\ArrayLoader;
 use Symfony\Component\Translation\Translator;
 
+require_once __DIR__.'/TerminalChecklist.php';
+
+final class OptionalSelectionCancelled extends \RuntimeException {}
+
 /** Read-only discovery of the public Satis catalogue; never resolves dependencies. */
 final class OptionalModuleCatalogue
 {
@@ -37,6 +41,10 @@ final class OptionalModuleCatalogue
                 'initializing' => 'Initializing project...',
                 'heading' => 'Select optional modules:',
                 'prompt' => 'Enter comma-separated numbers (Enter = none): ',
+                'keys' => 'Up/Down: navigate | Space: toggle | Enter: confirm | Ctrl+C: cancel',
+                'position' => '%current%/%total% | %count% selected',
+                'cancelled' => 'Project creation cancelled.',
+                'runtime_unavailable' => 'CLI selection components are unavailable. Run composer install in the CLI directory.',
                 'unavailable' => 'Optional module catalogue unavailable. Continuing with native modules only.',
                 'required_catalogue' => 'Unable to verify the requested optional modules in the public catalogue.',
                 'invalid_selection' => 'Unknown or incompatible optional module selection. Choose only listed modules.',
@@ -47,6 +55,10 @@ final class OptionalModuleCatalogue
                 'initializing' => 'Initialisation du projet...',
                 'heading' => 'Sélectionnez les modules optionnels :',
                 'prompt' => 'Saisissez les numéros séparés par des virgules (Entrée = aucun) : ',
+                'keys' => 'Haut/Bas : naviguer | Espace : cocher | Entrée : valider | Ctrl+C : annuler',
+                'position' => '%current%/%total% | %count% sélectionné(s)',
+                'cancelled' => 'Création du projet annulée.',
+                'runtime_unavailable' => 'Composants de sélection de la CLI indisponibles. Exécutez composer install dans le dossier de la CLI.',
                 'unavailable' => 'Catalogue des modules optionnels indisponible. Installation des seuls modules natifs.',
                 'required_catalogue' => 'Impossible de vérifier les modules optionnels demandés dans le catalogue public.',
                 'invalid_selection' => 'Sélection de modules optionnels inconnue ou incompatible. Choisissez uniquement les modules proposés.',
@@ -56,7 +68,7 @@ final class OptionalModuleCatalogue
         ];
     }
 
-    private static function translator(): Translator
+    public static function translator(): Translator
     {
         $translator = new Translator(self::locale());
         $translator->setFallbackLocales(['en']);
@@ -65,6 +77,16 @@ final class OptionalModuleCatalogue
             $translator->addResource('array', $messages, $locale);
         }
         return $translator;
+    }
+
+    public static function runtimeUnavailable(): string
+    {
+        return self::messages()[self::locale()]['runtime_unavailable'];
+    }
+
+    public static function incompatible(): string
+    {
+        return self::translator()->trans('invalid_selection');
     }
 
     /** @return list<string> Composer package names, not repository URLs. */
@@ -115,11 +137,14 @@ final class OptionalModuleCatalogue
                 return [];
             } else {
                 $out->writeln($t->trans('heading'), OutputInterface::OUTPUT_RAW);
+                $keyboard = TerminalChecklist::choose($choices, $out, $t);
+                if ($keyboard !== null) {
+                    $selected = $keyboard === [] ? [] : self::slugs(implode(',', $keyboard), $choices);
+                } else {
                 foreach (array_values($choices) as $i => $item) {
                     $out->writeln(sprintf('  [%d] [ ] %s  (%s)', $i + 1, $item['name'], $item['description']), OutputInterface::OUTPUT_RAW);
                 }
-                // Native Console handles input without raw terminal modes or
-                // platform-specific key readers. The checklist accepts numbers.
+                // Native Console line input is the portable fallback.
                 $question = new Question($t->trans('prompt'), '');
                 $question->setValidator(static function (mixed $answer) use ($choices, $t): array {
                     try {
@@ -130,10 +155,17 @@ final class OptionalModuleCatalogue
                 });
                 $question->setMaxAttempts(3);
                 $selected = (new QuestionHelper())->ask(new ArgvInput([]), $out, $question);
+                if (feof(STDIN)) {
+                    throw new OptionalSelectionCancelled();
+                }
                 if (!is_array($selected)) {
                     $selected = [];
                 }
+                }
             }
+        } catch (OptionalSelectionCancelled $e) {
+            $out->writeln($t->trans('cancelled'), OutputInterface::OUTPUT_RAW);
+            throw $e;
         } catch (\InvalidArgumentException) {
             throw new \RuntimeException($t->trans('invalid_selection'));
         }

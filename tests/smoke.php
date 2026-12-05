@@ -57,6 +57,12 @@ $explicitSync = strpos($cliSource, "self::run([PHP_BINARY, 'scripts/symsvel-modu
 $deferRestore = strpos($cliSource, "putenv('SYMSVEL_DEFER_BUILDS');", $deferStart ?: 0);
 expect($deferStart !== false && $explicitSync !== false && $deferRestore !== false && $deferStart < $explicitSync && $explicitSync < $deferRestore, 'Module sync must run before deferred-build environment is restored');
 
+// All optional choices must precede project creation, not only module installation.
+$selection = strpos($cliSource, 'OptionalModuleCatalogue::select(');
+$creation = strpos($cliSource, "self::run(\$create, getcwd());");
+expect($selection !== false && $creation !== false && $selection < $creation, 'Module selection must precede creation');
+expect(!str_contains($cliSource, "require_once \$backend.'/vendor/autoload.php';"), 'CLI selection must not depend on a generated project');
+
 // The local Setup wizard no longer uses a token and must be resumable
 // after the database phase, including when a static build failed.
 $setupStart = strpos($cliSource, 'private static function setup(');
@@ -315,6 +321,12 @@ PHP);
     }
     unlink($launcher);
     rmdir($backend.'/scripts');
+    $reconcile = new ReflectionMethod(\SymSvelCli\Cli::class, 'reconcileOptionalModules');
+    expect($reconcile->invoke(null, $backend, 'all', ['symsvel-framework/module-documents', 'symsvel-framework/module-demo']) === ['symsvel-framework/module-demo'], 'Active native package must not be added as optional');
+    try {
+        $reconcile->invoke(null, $backend, 'bo', ['symsvel-framework/module-users']);
+        throw new LogicException('Inactive native package accepted as optional');
+    } catch (RuntimeException) {}
     unlink($manifest);
 
     // Every maintenance command must reject missing or invalid provenance.

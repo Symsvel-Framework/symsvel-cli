@@ -70,4 +70,14 @@ foreach ($messages['en'] as $key => $value) {
     preg_match_all('/%[a-z]+%/', $messages['fr'][$key], $fr);
     ensure($en === $fr, 'Placeholder parity');
 }
+// Keyboard state is platform-independent; the PTY fixture checks real POSIX IO.
+$state = ['cursor' => 0, 'selected' => [], 'escape' => ''];
+$actions = [];
+foreach (str_split(" \x1b[B \x1bOA \r") as $byte) {
+    $actions[] = \SymSvelCli\TerminalChecklist::feed($state, $byte, 3);
+}
+ensure($state['cursor'] === 0 && $state['selected'] === [1 => true], 'Arrow and toggle sequence');
+ensure(end($actions) === 'confirm', 'Enter confirmation');
+ensure(\SymSvelCli\TerminalChecklist::feed($state, "\x03", 3) === 'cancel', 'Ctrl+C cancellation');
+ensure(\SymSvelCli\TerminalChecklist::feed($state, "\x04", 3) === 'cancel', 'EOF cancellation');
 echo "Optional catalogue, channel, scopes, selection and dictionaries: OK\n";
