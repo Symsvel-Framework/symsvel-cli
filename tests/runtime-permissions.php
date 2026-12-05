@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require dirname(__DIR__).'/src/RuntimePermissions.php';
+require dirname(__DIR__).'/src/Cli.php';
 
 use SymSvelCli\RuntimePermissions;
 
@@ -57,13 +58,50 @@ try {
     try {
         putenv('PATH='.$root.'/bin'.PATH_SEPARATOR.(string) $oldPath);
         putenv('SYMSVEL_HTTP_USER');
+        check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Setup writer detection must reuse the native FPM account resolver');
         $message = RuntimePermissions::prepare($root);
-        check(str_contains($message, 'ACL runtime CLI/HTTP :') && str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
+        check(str_contains($message, 'Runtime CLI/HTTP ACLs:') && str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
     } finally {
         putenv($oldPath === false ? 'PATH' : 'PATH='.$oldPath);
         putenv($oldHttpUser === false ? 'SYMSVEL_HTTP_USER' : 'SYMSVEL_HTTP_USER='.$oldHttpUser);
     }
     RuntimePermissions::prepare($root, $http);
+    // The Setup adapter must delegate to the native launcher before returning
+    // a trusted qualification indication. No actual privilege operation here;
+    // Tooling's own two-account fixture exercises the physical handoff.
+    $backend = $root.'/backend';
+    $documents = $backend.'/vendor/symsvel-framework/module-documents/back/src';
+    $tooling = $backend.'/vendor/symsvel-framework/tooling/bin';
+    mkdir($documents, 0755, true);
+    mkdir($tooling, 0755, true);
+    file_put_contents($documents.'/DocumentsBundle.php', '<?php');
+    $launcher = $tooling.'/symsvel-local-document-storage.php';
+    file_put_contents($launcher, '<?php file_put_contents($argv[1]."/writer.json", json_encode(array_slice($argv, 1)));');
+    $method = new ReflectionMethod(\SymSvelCli\Cli::class, 'prepareLocalDocumentWriter');
+    $previous = getenv('SYMSVEL_HTTP_USER');
+    try {
+        putenv('SYMSVEL_HTTP_USER='.$http);
+        $environment = $method->invoke(null, $backend, [
+            'SYMSVEL_SETUP_DOCUMENT_WRITER_UID' => '0',
+            'SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED' => 'untrusted',
+        ]);
+        check(json_decode(file_get_contents($backend.'/writer.json'), true) === [$backend, (string) $account['uid']], 'Native launcher delegation');
+        check($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] === (string) $account['uid'], 'Trusted selected writer UID');
+        check($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED'] === '1', 'Qualification flag only after successful native launcher');
+        file_put_contents($launcher, '<?php exit(1);');
+        $failed = false;
+        try {
+            $method->invoke(null, $backend, []);
+        } catch (RuntimeException) {
+            $failed = true;
+        }
+        check($failed, 'Failed native qualification must prevent the wizard');
+        unlink($launcher);
+        $environment = $method->invoke(null, $backend, ['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED' => '1']);
+        check(!isset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED']), 'Older Tooling cannot advertise qualification');
+    } finally {
+        putenv($previous === false ? 'SYMSVEL_HTTP_USER' : 'SYMSVEL_HTTP_USER='.$previous);
+    }
     // Existing warmed cache and new directories created after initial ACLs.
     runAclTest(['sudo', '-n', '-u', $http, 'mkdir', $root.'/var/cache/dev/twig/7d']);
     runAclTest(['sudo', '-n', '-u', $http, 'touch', $root.'/var/cache/dev/twig/old.php']);
@@ -90,7 +128,7 @@ try {
     try {
         RuntimePermissions::prepare($root, $http);
     } catch (RuntimeException $e) {
-        $refused = str_contains($e->getMessage(), 'Lien symbolique refusé');
+        $refused = str_contains($e->getMessage(), 'Symbolic link refused');
     }
     check($refused, 'Symlink must be rejected before ACL mutation');
     unlink($root.'/var/cache/outside');

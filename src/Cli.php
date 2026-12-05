@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SymSvelCli;
 
+require_once __DIR__.'/OptionalModuleCatalogue.php';
+
 final class Cli
 {
     public static function main(array $args): int
@@ -24,8 +26,10 @@ final class Cli
                 'module:migrate' => self::moduleMigrate($args),
                 'update' => self::update($args),
                 'require', 'remove' => self::composer($command, $args),
-                default => throw new \RuntimeException("Commande inconnue : $command"),
+                default => throw new \RuntimeException("Unknown command: $command"),
             };
+        } catch (OptionalSelectionCancelled $e) {
+            return 130;
         } catch (\Throwable $e) {
             fwrite(STDERR, "[symsvel] ".$e->getMessage().PHP_EOL);
             return 1;
@@ -39,14 +43,14 @@ SymSvel CLI (development)
 
 Usage:
   symsvel doctor
-  symsvel permissions:fix [--http-user=COMPTE]  # ACL locales cache/log
-  symsvel setup               # Lance le Wizard local sous l'utilisateur CLI
+  symsvel permissions:fix [--http-user=ACCOUNT]  # Local cache/log ACLs
+  symsvel setup               # Starts the local wizard as the CLI user
   symsvel setup:finalize
-  symsvel documentation:sync   # Index privé BO, maintenance manuelle
-  symsvel documentation:build-dev # Régénérer le site MkDocs local
-  symsvel create-project --components=all|bo|app|front [--directory=backend] [--dev]
+  symsvel documentation:sync   # Private BO index, manual maintenance
+  symsvel documentation:build-dev # Rebuild the local MkDocs site
+  symsvel create-project --components=all|bo|app|front [--directory=backend] [--dev] [--modules=none|slug,slug]
   symsvel make:module <name> [--scopes=back,bo,app,front] [--vendor=symsvel-framework] [--workspace=path]
-  symsvel module:migrate [MonModule] [--workspace=path]
+  symsvel module:migrate [MyModule] [--workspace=path]
   symsvel require <package> [constraint] [--bootstrap]
   symsvel update [back|bo|app|front|package]
   symsvel remove <package>
@@ -69,15 +73,16 @@ HELP;
     private static function doctor(array $args): int
     {
         if ($args !== []) {
-            throw new \RuntimeException('doctor ne prend pas d’arguments.');
+            throw new \RuntimeException('doctor does not accept arguments.');
         }
         $requirements = [
             'PHP >= 8.4' => PHP_VERSION_ID >= 80400,
+            'PHP ext-fileinfo' => extension_loaded('fileinfo'),
             'Composer' => self::available('composer'),
             'Git' => self::available('git'),
             'Node.js' => self::available('node'),
             'npm' => self::available('npm'),
-            'Python 3 (MkDocs)' => self::available('python3'),
+            'Python 3 (MkDocs)' => self::available(PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3'),
         ];
         $colors = self::supportsAnsiColors();
         foreach ($requirements as $name => $ok) {
@@ -87,18 +92,18 @@ HELP;
             }
             echo $label.' '.$name.PHP_EOL;
         }
-        echo "Symfony CLI : ".(self::available('symfony') ? 'disponible (facultative)' : 'absente (facultative)').PHP_EOL;
+        echo "Symfony CLI : ".(self::available('symfony') ? 'available (optional)' : 'not installed (optional)').PHP_EOL;
         return in_array(false, $requirements, true) ? 1 : 0;
     }
 
     private static function fixPermissions(array $args): int
     {
         if (count($args) > 1 || ($args !== [] && !str_starts_with($args[0], '--http-user='))) {
-            throw new \RuntimeException('Usage : symsvel permissions:fix [--http-user=COMPTE]');
+            throw new \RuntimeException('Usage: symsvel permissions:fix [--http-user=ACCOUNT]');
         }
         $backend = self::findBackend(getcwd());
         if ($backend === null) {
-            throw new \RuntimeException('Projet SymSvel introuvable.');
+            throw new \RuntimeException('SymSvel project not found.');
         }
         $user = $args === [] ? null : substr($args[0], strlen('--http-user='));
         echo '[symsvel] '.RuntimePermissions::prepare($backend, $user).PHP_EOL;
@@ -121,6 +126,7 @@ HELP;
         $components = 'all';
         $directory = 'backend';
         $dev = false;
+        $requestedModules = null;
         foreach ($args as $arg) {
             if ($arg === '--dev') {
                 $dev = true;
@@ -128,25 +134,33 @@ HELP;
                 $components = substr($arg, 13);
             } elseif (str_starts_with($arg, '--directory=')) {
                 $directory = substr($arg, 12);
+            } elseif (str_starts_with($arg, '--modules=') && $requestedModules === null) {
+                $requestedModules = substr($arg, 10);
             } else {
-                throw new \RuntimeException('Option inconnue : '.$arg);
+                throw new \RuntimeException('Unknown option: '.$arg);
             }
         }
         if (!in_array($components, ['all', 'bo', 'app', 'front'], true)) {
-            throw new \RuntimeException('Composants invalides : '.$components);
+            throw new \RuntimeException('Invalid components: '.$components);
         }
         if ($directory === '' || $directory === '.' || str_starts_with($directory, '-') || str_contains($directory, '..')) {
-            throw new \RuntimeException('Répertoire de destination invalide.');
+            throw new \RuntimeException('Invalid destination directory.');
         }
         if (file_exists($directory)) {
-            throw new \RuntimeException('Destination déjà existante : '.$directory.' (aucune suppression automatique).');
+            throw new \RuntimeException('Destination already exists: '.$directory.' (no automatic deletion).');
         }
         self::assertRequirements(true, true);
+        // Gather all optional choices before creating or installing anything in the project.
+        $optional = [];
+        if ($requestedModules !== 'none' && ($requestedModules !== null || OptionalModuleCatalogue::interactive())) {
+            self::prepareSelectionRuntime();
+            $optional = OptionalModuleCatalogue::select($dev, $components, [], $requestedModules);
+        }
         $create = ['composer', 'create-project', '--prefer-source', '--keep-vcs', '--no-install'];
         if ($dev) {
             // Resolve the skeleton directly from GitHub, bypassing potentially stale Satis metadata.
             $create[] = '--repository={"type":"vcs","url":"https://github.com/Symsvel-Framework/symsvel-back.git"}';
-            $create[] = '--no-cache';
+            // Keep Composer's VCS cache available for its native GitDriver fallback.
         }
         array_push($create, 'symsvel-framework/back', $directory);
         if ($dev) {
@@ -155,14 +169,17 @@ HELP;
         self::run($create, getcwd());
         $backend = realpath($directory);
         if ($backend === false || !is_file($backend.'/bin/console')) {
-            throw new \RuntimeException('Projet créé, mais bin/console introuvable. Destination conservée : '.$directory);
+            throw new \RuntimeException('Project created, but bin/console not found. Destination retained: '.$directory);
         }
         try {
+            // Catalogue metadata is an explicit opt-in, not the native module
+            // authority. Reconcile with the actual checked-out Back manifest.
+            $optional = self::reconcileOptionalModules($backend, $components, $optional);
             // Install inheritable runtime ACLs before Composer can warm the cache.
             try {
                 echo '[symsvel] '.RuntimePermissions::prepare($backend).PHP_EOL;
             } catch (\RuntimeException $error) {
-                fwrite(STDERR, '[symsvel] ACL locales : '.$error->getMessage().' Exécutez symsvel permissions:fix avant utilisation HTTP.'.PHP_EOL);
+                fwrite(STDERR, '[symsvel] Local ACLs: '.$error->getMessage().' Run symsvel permissions:fix before HTTP use.'.PHP_EOL);
             }
             // Keep only the skeleton as a source checkout. Dependencies retain
             // normal dist installation rather than cloning every Git repository.
@@ -176,8 +193,8 @@ HELP;
                 // development branches before booting Symfony in the dev environment.
                 self::run(['composer', 'config', 'repositories.symsvel-tooling-dev', 'vcs', 'https://github.com/Symsvel-Framework/symsvel-tooling.git'], $backend);
                 self::run(['composer', 'config', 'repositories.symsvel-core-dev', 'vcs', 'https://github.com/Symsvel-Framework/symsvel-core.git'], $backend);
-                self::run(['composer', 'require', '--dev', '--with-all-dependencies', '--no-cache', 'symsvel-framework/tooling:dev-dev'], $backend);
-                self::run(['composer', 'require', '--with-all-dependencies', '--no-cache', 'symsvel-framework/core:dev-dev'], $backend);
+                self::run(['composer', 'require', '--dev', '--with-all-dependencies', 'symsvel-framework/tooling:dev-dev'], $backend);
+                self::run(['composer', 'require', '--with-all-dependencies', 'symsvel-framework/core:dev-dev'], $backend);
                 if (!is_file($backend.'/vendor/symsvel-framework/tooling/bin/symsvel-composer-transaction.php')) {
                     throw new \RuntimeException('Tooling development checkout missing Composer transaction launcher.');
                 }
@@ -189,16 +206,16 @@ HELP;
             // The maintenance command never removes application Git metadata.
             if (file_exists($backend.'/.git') || is_link($backend.'/.git')) {
                 if (!is_dir($backend.'/.git') || is_link($backend.'/.git')) {
-                    throw new \RuntimeException('Métadonnées Git natives Back non fiables.');
+                    throw new \RuntimeException('Untrusted native Back Git metadata.');
                 }
-                self::run(['rm', '-rf', '--', $backend.'/.git'], $backend);
+                self::removeUpstreamGit($backend.'/.git');
             }
-            // Defer builds from the first component clone through native module installation.
+            // Defer builds from component cloning through both installation stages.
             $previousDefer = getenv('SYMSVEL_DEFER_BUILDS');
             putenv('SYMSVEL_DEFER_BUILDS=1');
             try {
                 self::run([PHP_BINARY, 'bin/console', 'symsvel:install', '--components='.$components], $backend);
-                self::installNativeModules($backend, $dev, $components);
+                self::installProjectModules($backend, $dev, $components, $optional);
                 // Composer's post-update hook and this explicit synchronization
                 // both use the same deferred-build contract during bootstrap.
                 self::run([PHP_BINARY, 'scripts/symsvel-module-sync.php'], $backend);
@@ -217,19 +234,54 @@ HELP;
                 }
             }
         } catch (\Throwable $e) {
-            throw new \RuntimeException('Création partielle : '.$e->getMessage().'. Projet conservé dans '.$backend);
+            throw new \RuntimeException('Partial project creation: '.$e->getMessage().'. Project retained in '.$backend);
         }
-        echo "[symsvel] Projet créé : ".$backend.PHP_EOL;
-        echo "[symsvel] Démarrage du Setup Wizard...".PHP_EOL;
+        echo "[symsvel] Project created: ".$backend.PHP_EOL;
+        echo "[symsvel] Starting the Setup Wizard...".PHP_EOL;
         $previousDirectory = getcwd();
         if (!chdir($backend)) {
-            throw new \RuntimeException("Impossible d’ouvrir le backend pour le Setup Wizard.");
+            throw new \RuntimeException("Unable to open the backend for the Setup Wizard.");
         }
         try {
             return self::setup([]);
         } finally {
             chdir($previousDirectory);
         }
+    }
+
+    /** CLI-owned Symfony components are independent of every generated project. */
+    private static function prepareSelectionRuntime(): void
+    {
+        $root = dirname(__DIR__);
+        $autoload = $root.'/vendor/autoload.php';
+        if (!is_file($autoload)) {
+            // Existing git installations need no extra manual step on first use.
+            // Composer is already required; no CLI plugins or scripts run.
+            self::run(['composer', 'install', '--no-interaction', '--no-plugins', '--no-scripts', '--prefer-dist', '--no-progress'], $root, [
+                'COMPOSER' => $root.'/composer.json',
+                'COMPOSER_VENDOR_DIR' => $root.'/vendor',
+            ]);
+        }
+        require_once $autoload;
+        if (!class_exists(\Symfony\Component\Console\Terminal::class)
+            || !class_exists(\Symfony\Component\HttpClient\HttpClient::class)
+            || !class_exists(\Symfony\Component\Translation\Translator::class)) {
+            throw new \RuntimeException(OptionalModuleCatalogue::runtimeUnavailable());
+        }
+    }
+
+    /** @param list<string> $optional @return list<string> */
+    private static function reconcileOptionalModules(string $backend, string $components, array $optional): array
+    {
+        if ($optional === []) {
+            return [];
+        }
+        $active = self::nativeModules($backend, $components);
+        $inactive = array_diff(self::nativeModules($backend, 'all'), $active);
+        if (array_intersect($optional, $inactive) !== []) {
+            throw new \RuntimeException(OptionalModuleCatalogue::incompatible());
+        }
+        return array_values(array_diff($optional, $active));
     }
 
     /**
@@ -239,24 +291,24 @@ HELP;
     private static function persistProjectChannel(string $backend, string $channel): void
     {
         if (!in_array($channel, ['stable', 'dev'], true)) {
-            throw new \InvalidArgumentException('Canal SymSvel inconnu.');
+            throw new \InvalidArgumentException('Unknown SymSvel channel.');
         }
         $directory = $backend.'/.symsvel';
         $path = $directory.'/project.json';
         if (is_link($directory) || (file_exists($directory) && !is_dir($directory)) || is_link($path) || file_exists($path)) {
-            throw new \RuntimeException('Configuration de provenance déjà présente ou non fiable.');
+            throw new \RuntimeException('Provenance configuration already exists or is untrusted.');
         }
         if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
-            throw new \RuntimeException('Création de la configuration SymSvel impossible.');
+            throw new \RuntimeException('Unable to create SymSvel configuration.');
         }
         $temporary = tempnam($directory, '.project-');
         if ($temporary === false) {
-            throw new \RuntimeException('Préparation de la provenance impossible.');
+            throw new \RuntimeException('Unable to prepare provenance.');
         }
         try {
             $content = json_encode(['schema' => 1, 'channel' => $channel], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n";
             if (file_put_contents($temporary, $content) === false || !rename($temporary, $path)) {
-                throw new \RuntimeException('Écriture de la provenance impossible.');
+                throw new \RuntimeException('Unable to write provenance.');
             }
         } finally {
             if (is_file($temporary)) {
@@ -271,12 +323,12 @@ HELP;
         $directory = $backend.'/.symsvel';
         $path = $directory.'/project.json';
         if (is_link($directory) || is_link($path) || !is_file($path)) {
-            throw new \RuntimeException('Canal SymSvel absent ou non fiable : '.$path);
+            throw new \RuntimeException('SymSvel channel missing or untrusted: '.$path);
         }
         $configuration = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($configuration) || ($configuration['schema'] ?? null) !== 1
             || !in_array($configuration['channel'] ?? null, ['stable', 'dev'], true)) {
-            throw new \RuntimeException('Canal SymSvel invalide : '.$path);
+            throw new \RuntimeException('Invalid SymSvel channel: '.$path);
         }
         return $configuration['channel'];
     }
@@ -292,14 +344,14 @@ HELP;
         $configuration = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
         $repositories = $configuration['repositories'] ?? [];
         if (!is_array($repositories)) {
-            throw new \RuntimeException('Configuration des dépôts Composer invalide.');
+            throw new \RuntimeException('Invalid Composer repository configuration.');
         }
         foreach ($repositories as $key => $repository) {
             if (!is_array($repository) || ($repository['type'] ?? null) !== 'composer') {
                 continue;
             }
             $url = rtrim((string) ($repository['url'] ?? ''), '/');
-            if ($url === 'https://packages.xavier-tezza.fr') {
+            if ($url === 'https://packages.symsvel.com') {
                 unset($repositories[$key]);
             }
         }
@@ -307,27 +359,28 @@ HELP;
             ? $repositories : array_values($repositories);
         $encoded = json_encode($configuration, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         if (file_put_contents($path, $encoded."\n", LOCK_EX) === false) {
-            throw new \RuntimeException('Impossible de mettre à jour les dépôts Composer.');
+            throw new \RuntimeException('Unable to update Composer repositories.');
         }
     }
 
-    private static function installNativeModules(string $backend, bool $dev, string $components): void
+    /** @return list<string> */
+    private static function nativeModules(string $backend, string $components): array
     {
         $manifest = $backend.'/config/symsvel-native-modules.json';
         if (!is_file($manifest)) {
-            return;
+            return [];
         }
         $config = json_decode((string) file_get_contents($manifest), true, 512, JSON_THROW_ON_ERROR);
         if (($config['schema'] ?? null) !== 1) {
-            throw new \RuntimeException('Version du manifeste des modules natifs invalide.');
+            throw new \RuntimeException('Invalid native module manifest version.');
         }
         $modules = $config['modules'] ?? null;
         if (!is_array($modules) || !array_is_list($modules)) {
-            throw new \RuntimeException('Configuration des modules natifs invalide.');
+            throw new \RuntimeException('Invalid native module configuration.');
         }
         $componentModules = $config['components'] ?? [];
         if (!is_array($componentModules)) {
-            throw new \RuntimeException('Configuration des modules de composants invalide.');
+            throw new \RuntimeException('Invalid component module configuration.');
         }
         if (in_array($components, ['all', 'app'], true)) {
             foreach ($componentModules['app'] ?? [] as $package) {
@@ -337,7 +390,25 @@ HELP;
         $modules = array_values(array_unique($modules));
         foreach ($modules as $package) {
             if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9-]*$~D', $package)) {
-                throw new \RuntimeException('Module natif invalide dans le manifeste.');
+                throw new \RuntimeException('Invalid native module in manifest.');
+            }
+        }
+        return $modules;
+    }
+
+    /** @param list<string> $optional */
+    private static function installProjectModules(string $backend, bool $dev, string $components, array $optional): void
+    {
+        self::installNativeModules($backend, $dev, $components);
+        self::installOptionalModules($backend, $dev, $optional);
+    }
+
+    private static function installNativeModules(string $backend, bool $dev, string $components): void
+    {
+        $modules = self::nativeModules($backend, $components);
+        foreach ($modules as $package) {
+            if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9-]*$~D', $package)) {
+                throw new \RuntimeException('Invalid native module in manifest.');
             }
         }
         if ($modules === []) {
@@ -345,10 +416,31 @@ HELP;
         }
         $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
             if (!is_file($launcher)) {
-                throw new \RuntimeException('Lanceur transactionnel introuvable pour les modules natifs.');
+                throw new \RuntimeException('Transaction launcher not found for native modules.');
             }
         $constraints = array_map(static fn (string $package): string => $dev ? $package.':dev-dev' : $package, $modules);
         self::run(array_merge([PHP_BINARY, $launcher, 'require'], $constraints, ['--bootstrap']), $backend);
+    }
+
+    /** @param list<string> $modules */
+    private static function installOptionalModules(string $backend, bool $dev, array $modules): void
+    {
+        if ($modules === []) {
+            return;
+        }
+        // Old stable Tooling must never be given an unsupported bootstrap mode.
+        $guard = $backend.'/vendor/symsvel-framework/tooling/src/Composer/OptionalBootstrapGuard.php';
+        $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
+        if (!is_file($guard) || !is_file($launcher)) {
+            throw new \RuntimeException(OptionalModuleCatalogue::translator()->trans('optional_bootstrap_unavailable'));
+        }
+        foreach ($modules as $package) {
+            if (!is_string($package) || !preg_match('~^symsvel-framework/module-[a-z][a-z0-9]*(?:-[a-z0-9]+)*$~D', $package)) {
+                throw new \RuntimeException(OptionalModuleCatalogue::incompatible());
+            }
+        }
+        $constraints = array_map(static fn (string $package): string => $dev ? $package.':dev-dev' : $package, array_values(array_unique($modules)));
+        self::run(array_merge([PHP_BINARY, $launcher, 'require'], $constraints, ['--bootstrap-optional']), $backend);
     }
 
     /**
@@ -358,37 +450,35 @@ HELP;
     private static function setup(array $args): int
     {
         if ($args !== []) {
-            throw new \RuntimeException('setup ne prend pas d’arguments.');
+            throw new \RuntimeException('setup does not accept arguments.');
         }
         $backend = self::findBackend(getcwd());
         if ($backend === null) {
-            throw new \RuntimeException('Exécutez setup depuis un projet SymSvel.');
+            throw new \RuntimeException('Run setup from a SymSvel project.');
         }
         $workspace = dirname($backend);
         $stateFile = $workspace.'/.symsvel/setup.json';
         if (!is_file($stateFile) || is_link($stateFile)) {
-            throw new \RuntimeException('Setup non initialisé. Exécutez create-project auparavant.');
+            throw new \RuntimeException('Setup not initialized. Run create-project first.');
         }
         $state = json_decode((string) file_get_contents($stateFile), true, 512, JSON_THROW_ON_ERROR);
         if (($state['schema'] ?? null) !== 1 || !in_array($state['status'] ?? null, ['pending', 'running', 'database_ready'], true)) {
-            throw new \RuntimeException('Setup déjà terminé ou état invalide.');
+            throw new \RuntimeException('Setup already completed or invalid state.');
         }
         if (!is_file($backend.'/public/index.php')) {
-            throw new \RuntimeException('Front controller Symfony introuvable.');
+            throw new \RuntimeException('Symfony front controller not found.');
         }
         $socket = @stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
         if ($socket === false) {
-            throw new \RuntimeException('Impossible de réserver un port local : '.$error);
+            throw new \RuntimeException('Unable to reserve a local port: '.$error);
         }
         $address = stream_socket_get_name($socket, false);
         fclose($socket);
         if (!is_string($address) || !preg_match('/:(\\d+)$/D', $address, $matches)) {
-            throw new \RuntimeException('Port local indisponible.');
+            throw new \RuntimeException('Local port unavailable.');
         }
         $port = (int) $matches[1];
         $url = 'http://127.0.0.1:'.$port.'/setup';
-        echo '[symsvel] Wizard local : '.$url.PHP_EOL;
-        echo '[symsvel] Serveur accessible uniquement sur cette machine. Ctrl+C pour arrêter.'.PHP_EOL;
         // Capture the CLI-resolved npm executable before the PHP web server starts.
         // The server environment can have a different PATH from the interactive shell.
         $npm = null;
@@ -406,6 +496,9 @@ HELP;
         if ($npm !== null) {
             $environment['SYMSVEL_SETUP_NPM'] = $npm;
         }
+        $environment = self::prepareLocalDocumentWriter($backend, $environment);
+        echo '[symsvel] Local wizard: '.$url.PHP_EOL;
+        echo '[symsvel] Server accessible only on this machine. Press Ctrl+C to stop.'.PHP_EOL;
         $process = proc_open(
             [PHP_BINARY, '-S', '127.0.0.1:'.$port, '-t', 'public', 'public/index.php'],
             [0 => STDIN, 1 => STDOUT, 2 => STDERR],
@@ -414,11 +507,37 @@ HELP;
             $environment,
         );
         if (!is_resource($process)) {
-            throw new \RuntimeException('Démarrage du serveur local impossible.');
+            throw new \RuntimeException('Unable to start the local server.');
         }
         self::openBrowser($url);
         $exitCode = proc_close($process);
         return $exitCode === 0 || $exitCode === 130 ? 0 : 1;
+    }
+
+    /** Delegate local storage preparation before opening the browser or starting PHP -S. */
+    private static function prepareLocalDocumentWriter(string $backend, array $environment): array
+    {
+        // Never trust a qualification indication inherited from the shell.
+        unset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'], $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED']);
+        if (!is_file($backend.'/vendor/symsvel-framework/module-documents/back/src/DocumentsBundle.php')
+            || !in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
+            || !function_exists('posix_geteuid')) {
+            return $environment;
+        }
+        $http = RuntimePermissions::resolvePosixHttpAccount();
+        $uid = $http['uid'] ?? posix_geteuid();
+        $launcher = $backend.'/vendor/symsvel-framework/tooling/bin/symsvel-local-document-storage.php';
+        if (is_file($launcher)) {
+            // Tooling owns validation, authorization and the physical probe.
+            // A nonzero status prevents opening the wizard; symsvel setup retries.
+            self::run([PHP_BINARY, $launcher, $backend, (string) $uid], $backend);
+            $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] = (string) $uid;
+            $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED'] = '1';
+        } elseif ($uid !== posix_geteuid()) {
+            // Preserve compatibility with previously released Tooling and Back.
+            $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] = (string) $uid;
+        }
+        return $environment;
     }
 
     /** Best-effort browser launch; the URL remains visible for headless environments. */
@@ -446,11 +565,11 @@ HELP;
     private static function finalizeSetup(array $args): int
     {
         if ($args !== []) {
-            throw new \RuntimeException('setup:finalize ne prend pas d’arguments.');
+            throw new \RuntimeException('setup:finalize does not accept arguments.');
         }
         $backend = self::findBackend(getcwd());
         if ($backend === null) {
-            throw new \RuntimeException('Exécutez setup:finalize depuis un projet SymSvel.');
+            throw new \RuntimeException('Run setup:finalize from a SymSvel project.');
         }
         self::run([PHP_BINARY, 'bin/console', 'symsvel:setup:finalize', '--no-interaction'], $backend);
         return 0;
@@ -460,11 +579,11 @@ HELP;
     private static function syncDocumentation(array $args): int
     {
         if ($args !== []) {
-            throw new \RuntimeException('documentation:sync ne prend pas d’arguments.');
+            throw new \RuntimeException('documentation:sync does not accept arguments.');
         }
         $backend = self::findBackend(getcwd());
         if ($backend === null) {
-            throw new \RuntimeException('Exécutez documentation:sync depuis un projet SymSvel.');
+            throw new \RuntimeException('Run documentation:sync from a SymSvel project.');
         }
         self::readProjectChannel($backend);
         self::run([PHP_BINARY, 'bin/console', 'symsvel:documentation:sync', '--no-interaction'], $backend);
@@ -475,15 +594,15 @@ HELP;
     private static function buildDeveloperDocumentation(array $args): int
     {
         if ($args !== []) {
-            throw new \RuntimeException('documentation:build-dev ne prend pas d’arguments.');
+            throw new \RuntimeException('documentation:build-dev does not accept arguments.');
         }
         $backend = self::findBackend(getcwd());
         if ($backend === null) {
-            throw new \RuntimeException('Exécutez documentation:build-dev depuis un projet SymSvel.');
+            throw new \RuntimeException('Run documentation:build-dev from a SymSvel project.');
         }
         self::readProjectChannel($backend);
         if (!is_file($backend.'/vendor/symsvel-framework/tooling/src/Command/SymSvelDevDocumentationBuildCommand.php')) {
-            throw new \RuntimeException('Version de symsvel-tooling trop ancienne pour la construction MkDocs locale.');
+            throw new \RuntimeException('symsvel-tooling is too old to build the local MkDocs site.');
         }
         self::run([PHP_BINARY, 'bin/console', 'symsvel:documentation:build-dev', '--no-interaction'], $backend);
         return 0;
@@ -505,21 +624,21 @@ HELP;
             } elseif ($name === null && !str_starts_with($arg, '-')) {
                 $name = $arg;
             } else {
-                throw new \RuntimeException('Argument inconnu : '.$arg);
+                throw new \RuntimeException('Unknown argument: '.$arg);
             }
         }
         if ($name === null) {
-            throw new \RuntimeException('Nom requis : symsvel make:module <name>.');
+            throw new \RuntimeException('Name required: symsvel make:module <name>.');
         }
         if ($workspaceOption !== null && $workspaceOption === '') {
-            throw new \RuntimeException('Valeur --workspace vide.');
+            throw new \RuntimeException('Empty --workspace value.');
         }
 
         $backend = self::findBackend(getcwd());
         if ($workspaceOption !== null) {
             $workspace = realpath($workspaceOption);
             if ($workspace === false || !is_dir($workspace)) {
-                throw new \RuntimeException('Workspace introuvable : '.$workspaceOption);
+                throw new \RuntimeException('Workspace not found: '.$workspaceOption);
             }
         } elseif ($backend !== null) {
             $workspace = dirname($backend);
@@ -527,7 +646,7 @@ HELP;
             // Local framework checkout: CLI invoked from workspace or a nested directory.
             $workspace = self::findFrameworkWorkspace(getcwd());
             if ($workspace === null) {
-                throw new \RuntimeException('Contexte SymSvel introuvable. Utilisez --workspace.');
+                throw new \RuntimeException('SymSvel context not found. Use --workspace.');
             }
         }
 
@@ -539,7 +658,7 @@ HELP;
         if (is_file($makerSource)) {
             require_once $makerSource;
             $path = (new \SymSvel\Tooling\Module\ModuleMaker())->create($workspace, $name, $vendor, $scopes);
-            echo '[symsvel] Module créé : '.$path.PHP_EOL;
+            echo '[symsvel] Module created: '.$path.PHP_EOL;
             return 0;
         }
 
@@ -555,7 +674,7 @@ HELP;
             return 0;
         }
 
-        throw new \RuntimeException('Aucun générateur de module disponible dans ce workspace.');
+        throw new \RuntimeException('No module generator available in this workspace.');
     }
 
     /**
@@ -569,32 +688,32 @@ HELP;
         foreach ($args as $arg) {
             if (str_starts_with($arg, '--workspace=')) {
                 if ($workspaceOption !== null) {
-                    throw new \RuntimeException('Option --workspace dupliquée.');
+                    throw new \RuntimeException('Duplicate --workspace option.');
                 }
                 $workspaceOption = substr($arg, strlen('--workspace='));
             } elseif ($module === null && $arg !== '' && !str_starts_with($arg, '-')) {
                 $module = $arg;
             } else {
-                throw new \RuntimeException('Argument inconnu : '.$arg);
+                throw new \RuntimeException('Unknown argument: '.$arg);
             }
         }
         if ($workspaceOption === '') {
-            throw new \RuntimeException('Valeur --workspace vide.');
+            throw new \RuntimeException('Empty --workspace value.');
         }
         $cwd = realpath(getcwd());
         if ($cwd === false) {
-            throw new \RuntimeException('Répertoire courant invalide.');
+            throw new \RuntimeException('Invalid current directory.');
         }
         $backendFromCwd = self::findBackend($cwd);
         $workspace = $workspaceOption !== null
             ? realpath($workspaceOption)
             : ($backendFromCwd !== null ? dirname($backendFromCwd) : self::findFrameworkWorkspace($cwd));
         if ($workspace === false) {
-            throw new \RuntimeException('Workspace SymSvel introuvable.');
+            throw new \RuntimeException('SymSvel workspace not found.');
         }
         $backend = self::findBackend($workspace);
         if ($backend === null || dirname($backend) !== $workspace) {
-            throw new \RuntimeException('Backend SymSvel introuvable dans le workspace.');
+            throw new \RuntimeException('SymSvel backend not found in the workspace.');
         }
         $command = [PHP_BINARY, 'bin/console', 'symsvel:module:migrate', '--workspace='.$workspace, '--cwd='.$cwd, '--no-interaction'];
         if ($module !== null) {
@@ -626,17 +745,17 @@ HELP;
         // The Back skeleton is not a Composer dependency of itself.
         if (($args[0] ?? null) === 'back') {
             if (count($args) !== 1) {
-                throw new \RuntimeException('symsvel update back ne prend pas d’argument supplémentaire.');
+                throw new \RuntimeException('symsvel update back does not accept additional arguments.');
             }
             self::assertRequirements(true);
             $backend = self::findBackend(getcwd());
             if ($backend === null) {
-                throw new \RuntimeException('Projet SymSvel introuvable (composer.json + bin/console).');
+                throw new \RuntimeException('SymSvel project not found (composer.json + bin/console).');
             }
             self::readProjectChannel($backend);
             $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
             if (!is_file($launcher)) {
-                throw new \RuntimeException('Lanceur transactionnel absent : '.$launcher);
+                throw new \RuntimeException('Transaction launcher missing: '.$launcher);
             }
             self::run([PHP_BINARY, $launcher, 'update-back'], $backend);
             return 0;
@@ -648,7 +767,7 @@ HELP;
             self::assertRequirements(true);
             $backend = self::findBackend(getcwd());
             if ($backend === null) {
-                throw new \RuntimeException('Projet SymSvel introuvable (composer.json + bin/console).');
+                throw new \RuntimeException('SymSvel project not found (composer.json + bin/console).');
             }
             self::readProjectChannel($backend);
             self::run([PHP_BINARY, 'bin/console', 'symsvel:component:update', $args[0], '--no-interaction'], $backend);
@@ -663,22 +782,22 @@ HELP;
         self::assertRequirements(false);
         $backend = self::findBackend(getcwd());
         if ($backend === null) {
-            throw new \RuntimeException('Projet SymSvel introuvable (composer.json + bin/console).');
+            throw new \RuntimeException('SymSvel project not found (composer.json + bin/console).');
         }
         $channel = self::readProjectChannel($backend);
         $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
         if (!is_file($launcher)) {
-            throw new \RuntimeException('Lanceur transactionnel absent : '.$launcher.'. Mettre à jour symsvel-tooling.');
+            throw new \RuntimeException('Transaction launcher missing: '.$launcher.'. Update symsvel-tooling.');
         }
         if ($command !== 'update' && $args === []) {
-            throw new \RuntimeException($command.' nécessite un nom de package.');
+            throw new \RuntimeException($command.' requires a package name.');
         }
         if (in_array('--bootstrap', $args, true) && $command !== 'require') {
-            throw new \RuntimeException('--bootstrap est réservé à symsvel require.');
+            throw new \RuntimeException('--bootstrap is reserved for symsvel require.');
         }
         // Provenance is persisted, never supplied as an operation-specific CLI flag.
         if (in_array('--dev', $args, true)) {
-            throw new \RuntimeException('--dev est réservé à create-project ; le canal du projet est déjà enregistré.');
+            throw new \RuntimeException('--dev is reserved for create-project; the project channel is already recorded.');
         }
         if ($channel === 'dev' && $command === 'require') {
             // Only SymSvel packages follow the framework's dev branch channel.
@@ -720,37 +839,127 @@ HELP;
     private static function assertRequirements(bool $node, bool $mkdocs = false): void
     {
         if (PHP_VERSION_ID < 80400) {
-            throw new \RuntimeException('PHP >= 8.4 requis.');
+            throw new \RuntimeException('PHP >= 8.4 required.');
         }
-        foreach (array_merge(['composer', 'git'], $node ? ['node', 'npm'] : [], $mkdocs ? ['python3'] : []) as $program) {
+        // Native Documents requires PHP fileinfo. Check before creating the
+        // destination; the same extension is required by Composer.
+        if ($mkdocs && !extension_loaded('fileinfo')) {
+            throw new \RuntimeException('Missing prerequisite: PHP ext-fileinfo');
+        }
+        foreach (array_merge(['composer', 'git'], $node ? ['node', 'npm'] : [], $mkdocs ? [PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3'] : []) as $program) {
             if (!self::available($program)) {
-                throw new \RuntimeException('Prérequis manquant : '.$program);
+                throw new \RuntimeException('Missing prerequisite: '.$program);
             }
         }
     }
 
     private static function available(string $program): bool
     {
-        $process = proc_open(['/bin/sh', '-c', 'command -v '.escapeshellarg($program).' >/dev/null 2>&1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-        if (!is_resource($process)) {
-            return false;
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $process = proc_open(['/bin/sh', '-c', 'command -v '.escapeshellarg($program).' >/dev/null 2>&1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            if (!is_resource($process)) {
+                return false;
+            }
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            return proc_close($process) === 0;
         }
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        return proc_close($process) === 0;
+
+        if ($program === 'composer') {
+            return self::windowsComposer() !== null;
+        }
+
+        return self::windowsExecutable($program, $program === 'npm' ? ['.cmd', '.exe'] : ['.exe']) !== null;
+    }
+
+    /** Search the configured PATH, never the current project directory. */
+    private static function windowsExecutable(string $name, array $extensions): ?string
+    {
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
+            $directory = trim($directory, '"');
+            if (!preg_match('~^(?:[A-Za-z]:[/\\\\]|\\\\\\\\)~', $directory)) {
+                continue;
+            }
+            foreach ($extensions as $extension) {
+                $candidate = rtrim($directory, '/\\').DIRECTORY_SEPARATOR.$name.$extension;
+                if (is_file($candidate) && ($extension !== '.exe' || is_executable($candidate))) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** Composer-Setup installs composer.bat next to composer.phar.
+     * Execute the PHAR with PHP, not an interpolated cmd.exe command.
+     * @return list<string>|null
+     */
+    private static function windowsComposer(): ?array
+    {
+        $phar = self::windowsExecutable('composer', ['.phar']);
+        if ($phar !== null) {
+            return [PHP_BINARY, $phar];
+        }
+        $executable = self::windowsExecutable('composer', ['.exe', '.bat', '.cmd']);
+        if ($executable === null) {
+            return null;
+        }
+        if (strtolower(pathinfo($executable, PATHINFO_EXTENSION)) === 'exe') {
+            return [$executable];
+        }
+        $phar = dirname($executable).DIRECTORY_SEPARATOR.'composer.phar';
+
+        return is_file($phar) ? [PHP_BINARY, $phar] : null;
+    }
+
+    /** Only the fresh upstream checkout is passed here, never project Git. */
+    private static function removeUpstreamGit(string $path): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows') {
+            self::run(['rm', '-rf', '--', $path], dirname($path));
+            return;
+        }
+        // A fresh Git clone has ordinary files and directories in .git.
+        // Refuse links or other unexpected entries rather than following them.
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($iterator as $entry) {
+            $file = $entry->getPathname();
+            if ($entry->isLink() || (!$entry->isDir() && !$entry->isFile())) {
+                throw new \RuntimeException('Untrusted native Git metadata: '.$file);
+            }
+            // Git objects may have the DOS read-only attribute. Only this
+            // fresh upstream checkout is eligible for a scoped retry.
+            if ($entry->isFile() && !is_writable($file) && !@chmod($file, 0666)) {
+                throw new \RuntimeException('Unable to clear read-only Git attribute: '.$file);
+            }
+            if ($entry->isDir() ? !rmdir($file) : !unlink($file)) {
+                throw new \RuntimeException('Unable to remove Git metadata: '.$file);
+            }
+        }
+        if (!rmdir($path)) {
+            throw new \RuntimeException('Unable to remove upstream Git directory: '.$path);
+        }
     }
 
     private static function run(array $argv, string $cwd, array $environment = []): void
     {
+        if (PHP_OS_FAMILY === 'Windows' && ($argv[0] ?? null) === 'composer') {
+            $composer = self::windowsComposer() ?? throw new \RuntimeException('Windows Composer not found: use Composer-Setup (composer.bat and composer.phar).');
+            $argv = [...$composer, ...array_slice($argv, 1)];
+        }
         echo '[symsvel] '.implode(' ', array_map('escapeshellarg', $argv)).PHP_EOL;
         $env = $environment === [] ? null : array_merge(getenv() ?: [], $_ENV, $environment);
         $process = proc_open($argv, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $cwd, $env);
         if (!is_resource($process)) {
-            throw new \RuntimeException('Impossible de démarrer la commande.');
+            throw new \RuntimeException('Unable to start the command.');
         }
         $status = proc_close($process);
         if ($status !== 0) {
-            throw new \RuntimeException('Commande échouée (code '.$status.').');
+            throw new \RuntimeException('Command failed (exit code '.$status.').');
         }
     }
 }
