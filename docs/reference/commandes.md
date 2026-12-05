@@ -97,3 +97,7 @@ FR : les versions de la CLI sont verrouillées par son propre composer.lock, gé
 EN: CLI dependencies are pinned by its own Composer-generated composer.lock. Composer validate/audit and terminal checks are part of CI/release. The native exclusion fixture explicitly loads CLI dependencies.
 
 FR : les diagnostics du test PTY distinguent les attributs avant/après en cas d'échec de restauration. EN: PTY failure diagnostics identify before/after attributes without weakening the assertion.
+
+FR : sur Darwin, le retour au mode canonique positionne transitoirement PENDIN ; réappliquer les attributs sauvegardés une seconde fois après la transition permet de conserver la comparaison intégrale termios avant/après. Les instructions tiennent sur deux lignes et le compteur n'utilise pas le séparateur de pluriels du traducteur Symfony.
+
+EN: Darwin temporarily sets PENDIN on return to canonical mode; reapplying the saved attributes after the transition preserves the full before/after termios comparison. Key instructions span two lines and the position counter avoids Symfony's plural separator.

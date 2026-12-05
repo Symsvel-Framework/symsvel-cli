@@ -20,8 +20,8 @@ final class TerminalChecklist
         }
         $terminal = new Terminal();
         $width = $terminal->getWidth();
-        $rows = min(10, count($choices), $terminal->getHeight() - 6);
-        if ($width < 30 || $rows < 1) {
+        $rows = min(10, count($choices), $terminal->getHeight() - 7);
+        if ($width < 40 || $rows < 1) {
             return null;
         }
         $saved = self::stty(['-g']);
@@ -33,6 +33,11 @@ final class TerminalChecklist
             if (!$active) return;
             $active = false;
             self::stty([$saved]);
+            // Darwin sets PENDIN on the transition back to canonical mode.
+            // Reapply the original state without another mode transition.
+            if (PHP_OS_FAMILY === 'Darwin') {
+                self::stty([$saved]);
+            }
             fwrite(STDOUT, "\033[?25h");
         };
         register_shutdown_function($restore);
@@ -69,6 +74,7 @@ final class TerminalChecklist
                     '%current%' => $cursor + 1, '%total%' => count($keys), '%count%' => count($state['selected']),
                 ]);
                 $display[] = $t->trans('keys');
+                $display[] = $t->trans('confirm_keys');
                 if ($lines > 0) fwrite(STDOUT, "\033[".$lines."A");
                 foreach ($display as $line) {
                     // Avoid wrapping, including names containing wide characters.

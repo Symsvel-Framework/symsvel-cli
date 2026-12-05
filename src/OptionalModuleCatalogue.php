@@ -41,8 +41,9 @@ final class OptionalModuleCatalogue
                 'initializing' => 'Initializing project...',
                 'heading' => 'Select optional modules:',
                 'prompt' => 'Enter comma-separated numbers (Enter = none): ',
-                'keys' => 'Up/Down: navigate | Space: toggle | Enter: confirm | Ctrl+C: cancel',
-                'position' => '%current%/%total% | %count% selected',
+                'keys' => 'Up/Down: navigate · Space: toggle',
+                'confirm_keys' => 'Enter: confirm · Ctrl+C: cancel',
+                'position' => '%current%/%total% · %count% selected',
                 'cancelled' => 'Project creation cancelled.',
                 'runtime_unavailable' => 'CLI selection components are unavailable. Run composer install in the CLI directory.',
                 'unavailable' => 'Optional module catalogue unavailable. Continuing with native modules only.',
@@ -55,8 +56,9 @@ final class OptionalModuleCatalogue
                 'initializing' => 'Initialisation du projet...',
                 'heading' => 'Sélectionnez les modules optionnels :',
                 'prompt' => 'Saisissez les numéros séparés par des virgules (Entrée = aucun) : ',
-                'keys' => 'Haut/Bas : naviguer | Espace : cocher | Entrée : valider | Ctrl+C : annuler',
-                'position' => '%current%/%total% | %count% sélectionné(s)',
+                'keys' => 'Haut/Bas : naviguer · Espace : cocher',
+                'confirm_keys' => 'Entrée : valider · Ctrl+C : annuler',
+                'position' => '%current%/%total% · %count% sélectionné(s)',
                 'cancelled' => 'Création du projet annulée.',
                 'runtime_unavailable' => 'Composants de sélection de la CLI indisponibles. Exécutez composer install dans le dossier de la CLI.',
                 'unavailable' => 'Catalogue des modules optionnels indisponible. Installation des seuls modules natifs.',
@@ -141,26 +143,26 @@ final class OptionalModuleCatalogue
                 if ($keyboard !== null) {
                     $selected = $keyboard === [] ? [] : self::slugs(implode(',', $keyboard), $choices);
                 } else {
-                foreach (array_values($choices) as $i => $item) {
-                    $out->writeln(sprintf('  [%d] [ ] %s  (%s)', $i + 1, $item['name'], $item['description']), OutputInterface::OUTPUT_RAW);
-                }
-                // Native Console line input is the portable fallback.
-                $question = new Question($t->trans('prompt'), '');
-                $question->setValidator(static function (mixed $answer) use ($choices, $t): array {
-                    try {
-                        return self::numbers((string) $answer, $choices);
-                    } catch (\InvalidArgumentException) {
-                        throw new \RuntimeException($t->trans('invalid_selection'));
+                    foreach (array_values($choices) as $i => $item) {
+                        $out->writeln(sprintf('  [%d] [ ] %s  (%s)', $i + 1, $item['name'], $item['description']), OutputInterface::OUTPUT_RAW);
                     }
-                });
-                $question->setMaxAttempts(3);
-                $selected = (new QuestionHelper())->ask(new ArgvInput([]), $out, $question);
-                if (feof(STDIN)) {
-                    throw new OptionalSelectionCancelled();
-                }
-                if (!is_array($selected)) {
-                    $selected = [];
-                }
+                    // Native Console line input is the portable fallback.
+                    $question = new Question($t->trans('prompt'), '');
+                    $question->setValidator(static function (mixed $answer) use ($choices, $t): array {
+                        try {
+                            return self::numbers((string) $answer, $choices);
+                        } catch (\InvalidArgumentException) {
+                            throw new \RuntimeException($t->trans('invalid_selection'));
+                        }
+                    });
+                    $question->setMaxAttempts(3);
+                    $selected = (new QuestionHelper())->ask(new ArgvInput([]), $out, $question);
+                    if (feof(STDIN)) {
+                        throw new OptionalSelectionCancelled();
+                    }
+                    if (!is_array($selected)) {
+                        $selected = [];
+                    }
                 }
             }
         } catch (OptionalSelectionCancelled $e) {
