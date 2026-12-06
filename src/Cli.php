@@ -66,7 +66,7 @@ HELP;
 
     private static function version(): int
     {
-        echo "SymSvel CLI 0.3.1".PHP_EOL;
+        echo "SymSvel CLI 0.4.0".PHP_EOL;
         return 0;
     }
 

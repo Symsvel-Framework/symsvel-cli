@@ -135,3 +135,9 @@ Régression : CT stable du 25/11/2026, Twig incapable de créer `var/cache/dev/t
 **Limites des ACL et régression CI :** macOS accorde également `writeattr` pour les dates des fichiers et `search,delete_child` aux répertoires. Sous Linux, le masque POSIX hérité est limité par le mode demandé lors de la création ou par un `chmod` ultérieur : les répertoires créés en `0777` par Symfony/Twig héritent des droits nominatifs, tandis qu'un mode explicite `0755` peut retirer l'écriture partagée. La CLI ne modifie ni l'umask global ni les modes imposés par une application ; `permissions:fix` répare les entrées existantes accessibles au propriétaire. Les tests couvrent la modification d'un fichier existant, la publication atomique et l'invalidation d'un cache, les logs et le cas restrictif Linux.
 
 **Second CT macOS (25/11/2026) :** le champ `comm` de `ps` affichait un titre de processus tronqué (`php-fpm: pool ww`) et empêchait la détection automatique. La CLI utilise désormais `ps -axww -o uid= -o args=` et identifie les titres complets des workers, en excluant le master et les UID root. Le test reprend les titres constatés sur Homebrew et couvre la détection automatique jusqu'à la pose réelle des ACL avec une sortie `ps` contrôlée, sur les deux OS. Un CT réel reste requis pour confirmer la détection sur la machine du mainteneur.
+
+## Promotion stable 0.4.0 / Stable promotion 0.4.0
+
+FR : la version annoncée par `symsvel --version` et le test smoke correspondent au tag `v0.4.0`. La publication reste conditionnée aux CI de `main`, à la promotion du Back/Tooling et au catalogue stable. Le canal `--dev` reste réservé au développement et à la qualification locale du framework.
+
+EN: the advertised CLI version and smoke test match tag `v0.4.0`. Publication requires green main CI, promoted Back/Tooling and the stable catalogue. The `--dev` channel remains for framework development and local qualification.
