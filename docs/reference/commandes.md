@@ -1,111 +1,114 @@
-# Référence des commandes SymSvel CLI
+# Commandes SymSvel CLI
 
-La CLI est le point d'entrée pour créer et maintenir un projet. Cette référence doit évoluer dans le même chantier que toute commande ajoutée, modifiée ou supprimée.
+La CLI orchestre les opérations locales ; Composer et Tooling exécutent les opérations techniques.
 
-| Commande | Rôle |
+| Commande | Utilisation |
 | --- | --- |
-| `symsvel doctor` | Contrôler les prérequis locaux |
-| `symsvel permissions:fix [--http-user=COMPTE]` | Réparer les ACL locales du cache et des logs |
-| `symsvel --help` | Afficher l'aide |
-| `symsvel --version` | Afficher la version |
-| `symsvel create-project --components=all|bo|app|front` | Créer un projet et lancer le Setup |
-| `symsvel setup` | Reprendre le Setup Wizard local |
-| `symsvel setup:finalize` | Finaliser l'initialisation |
-| `symsvel documentation:sync` | Assemblage documentaire privé manuel (Tooling), hors Setup et sans MkDocs |
-| `symsvel documentation:build-dev` | Reconstruire localement le site développeur MkDocs depuis les docs des composants et modules installés |
-| `symsvel make:module <name>` | Générer un module normalisé |
-| `symsvel module:migrate [MonModule]` | Déléguer au Tooling la génération d'une migration pour un module (générateur Tooling en cours) |
-| `symsvel require <package> [constraint]` | Installer un package |
-| `symsvel update [back|bo|app|front|package]` | Mettre à jour sélectivement |
-| `symsvel remove <package>` | Désinstaller un package |
+| symsvel doctor | Vérifier les prérequis |
+| symsvel --version | Afficher la version |
+| symsvel create-project --components=all | Créer le projet |
+| symsvel setup | Reprendre le Setup |
+| symsvel setup:finalize | Finaliser la configuration locale |
+| symsvel make:module NOM --scopes=back,bo | Créer un module métier |
+| symsvel module:migrate NOM | Générer les migrations source du module |
+| symsvel require PACKAGE [CONTRAINTE] | Installer un package |
+| symsvel update | Mettre à jour Back, Composer et les interfaces installées |
+| symsvel update PACKAGE | Mettre à jour un package Composer et synchroniser ses effets |
+| symsvel update back | Actualiser le squelette Symfony |
+| symsvel update bo / app / front | Actualiser une interface (un argument par commande) |
+| symsvel remove PACKAGE | Retirer un module facultatif |
+| symsvel documentation:build-dev | Reconstruire le site développeur local |
+| symsvel documentation:sync | Mettre à jour la documentation privée |
+| symsvel permissions:fix | Réparer les ACL locales cache/log |
 
-## Exemples
+Pour toutes les options, utilisez symsvel --help.
 
-```bash
-symsvel doctor
-symsvel create-project --components=all
-symsvel create-project --components=app --directory=backend --dev
-symsvel make:module catalogue --scopes=back,bo,app --vendor=symsvel-framework
-# Après intégration du générateur Tooling :
-symsvel module:migrate Catalogue
-symsvel require symsvel-framework/module-exemple dev-main
-symsvel update symsvel-framework/module-exemple
-```
+## Mise à jour globale / Global update
 
-La CLI requiert PHP 8.4+, Composer et Git. Node.js/npm sont nécessaires aux composants Svelte, et Python 3 est requis lors de `create-project` pour construire `dev-doc/site/` via un venv MkDocs local. Symfony CLI reste facultative. `dev-doc` est exclu du déploiement de production.
+**FR :** avec Tooling intégrant la transaction globale, `symsvel update` sans argument vérifie les sources natives de Back et des interfaces BO/App/Front présentes sur le canal du projet, puis met à jour toutes les dépendances Composer. Les fichiers natifs sont comparés à la provenance installée, pas à l'historique Git du projet. Les personnalisations non conflictuelles sont préservées ; un conflit bloque la transaction. Les builds nécessaires sont déclenchés une seule fois après synchronisation, migrations et traductions. Un échec entraîne le rollback des sources, dépendances, reçus de migrations, BDD et artefacts sauvegardés ; les checkpoints restent disponibles si la récupération est incomplète. Les interfaces absentes ne sont pas installées. À exécuter en développement uniquement.
 
-Les commandes avancées de synchronisation, migration et récupération appartiennent à la console Symfony du Tooling. Depuis un backend installé, utiliser `php bin/console list symsvel` et `--help` pour obtenir leurs signatures exactes.
+**EN:** with Tooling providing the global transaction, argument-free `symsvel update` checks native Back and installed BO/App/Front sources on the project channel, then updates all Composer dependencies. Native files are compared with installed provenance, not project Git history. Non-conflicting customizations are preserved; conflicts block the transaction. Required builds run once after synchronization, migrations and translations. Failure rolls back sources, dependencies, migration receipts, database and backed-up artifacts; checkpoints remain available if recovery is incomplete. Missing interfaces are not installed. Run in development only.
 
-### Génération des migrations de module (PR draft)
+FR : les commandes ciblées restent disponibles. `symsvel update back` actualise le squelette Back et résout les dépendances nécessaires ; `symsvel update app`, `bo` ou `front` ciblent une interface (ou l'installent si elle est absente). `symsvel update PACKAGE` reste une mise à jour Composer ciblée, avec ses synchronisations et builds induits. Pour une installation antérieure au nouveau lanceur, exécuter d'abord `symsvel update symsvel-framework/tooling`, puis `symsvel update`. Sur dev, qualification réelle en cours ; ne pas assimiler cette documentation à une annonce stable.
 
-`symsvel module:migrate [MonModule] [--workspace=chemin]` délègue à la commande Tooling `symsvel:module:migrate`. La CLI transmet le répertoire courant initial via `--cwd`, indispensable à la détection du module depuis un sous-dossier. Elle n'embarque aucune logique Doctrine. La génération actuelle ne couvre que les créations simples de tables ; les changements de tables existantes et les clés étrangères restent volontairement refusés. Le parcours complet doit être crash-testé avec un EntityManager réel avant de considérer cette fonctionnalité comme terminée.
+EN: targeted commands remain available. `symsvel update back` updates the Back skeleton and resolves required dependencies; `symsvel update app`, `bo` or `front` target one interface (or install it if missing). `symsvel update PACKAGE` remains a targeted Composer update, with required synchronization and builds. For installations predating the new launcher, first run `symsvel update symsvel-framework/tooling`, then `symsvel update`. Real dev qualification is ongoing; this is not a stable release announcement.
 
-### Génération de module dans le workspace Framework
+## Canaux
 
-À la racine du checkout contenant `symsvel-cli/` et `symsvel-tooling/`, `symsvel make:module mail --scopes=back,bo` détecte automatiquement le Maker de `symsvel-tooling/src/Module/ModuleMaker.php`. Le Maker de Tooling crée le dépôt frère `symsvel-module-mail/` à la racine du workspace Framework. `--workspace=/chemin/absolu/vers/SymSvel` reste disponible depuis un autre répertoire. La génération depuis un projet client continue de déléguer au Tooling installé dans son backend et conserve son organisation propre.
+Le canal stable est choisi par défaut. L'option --dev lors de la création sélectionne les branches de développement. Ce choix est conservé dans le projet, indépendamment de APP_ENV. N'ajoutez pas --dev à update ou require.
 
-### Confidentialité du Setup (19/11/2026)
+## Permissions locales (CLI 0.3.1+)
 
-Le lancement du serveur local relaie au processus PHP uniquement la
-configuration d'environnement nécessaire et `SYMSVEL_SETUP_NPM` lorsque
-l'exécutable npm a été trouvé. Le diagnostic temporaire qui écrivait le
-`PATH` local dans `.symsvel/npm-trace.log` a été retiré : la CLI ne doit
-pas conserver les chemins ni variables d'environnement du mainteneur
-lors d'une installation normale. La reprise du Wizard et l'exécution
-de npm ne changent pas. Test smoke et CI obligatoires, puis CT XT.
+Sur macOS/Linux, la CLI prépare les ACL de cache et logs pour le compte PHP-FPM détecté avant l'installation. Lorsque plusieurs comptes sont présents ou si le serveur est arrêté, indiquez celui de votre projet :
 
-Le test smoke interdit la persistance de la trace temporaire et du
-`PATH` sérialisé. La consultation en mémoire de `PATH` pour localiser
-`npm` reste nécessaire au fonctionnement du Wizard et n'est pas
-considérée comme une fuite tant qu'aucun journal n'est créé.
+~~~bash
+symsvel permissions:fix --http-user=COMPTE
+~~~
 
-### Documentation native accessible au BO (19/11/2026)
+Vous pouvez aussi définir SYMSVEL_HTTP_USER avant create-project. Linux nécessite setfacl (paquet acl), PHP doit disposer de POSIX. Les ACL ne remplacent pas les droits de traversée des répertoires parents. Si des fichiers appartiennent à un autre utilisateur, une intervention ciblée de l'administrateur local peut être nécessaire. N'exécutez pas la CLI en root et n'utilisez pas chmod 777.
 
-La CLI expose `symsvel documentation:sync` et délègue uniquement à la
-commande interne `symsvel:documentation:sync` de Tooling. L'opération
-doit être lancée volontairement après l'installation ou la modification
-des modules : elle rassemble leurs documents déclarés dans
-`backend/var/symsvel/documentation.json`, hors espace public.
-Le Setup, l'installation initiale, le build Svelte et `symsvel update`
-n'invoquent jamais implicitement ce traitement. Ni Python, ni pip,
-ni MkDocs ne sont installés. Le BO consomme le corpus uniquement par
-un endpoint authentifié du module propriétaire. Le test smoke vérifie
-le routage CLI sans publier l'index privé pendant l'installation.
+## Documentation
 
-### Mise à jour du squelette Back
+Après l'installation, ouvrez dev-doc/site/index.html. Pour la reconstruire, lancez symsvel documentation:build-dev.
 
-`symsvel update back` délègue au lanceur transactionnel de Tooling, sans démarrer Symfony. Il est distinct de `symsvel update` (dépendances Composer) et de la mise à jour d'un module. Le canal du projet sélectionne la source officielle ; les fichiers natifs sont comparés à leur provenance, les modifications locales non conflictuelles sont conservées. Composer résout le lock du projet et un audit bloquant précède la validation de la transaction. Aucun Git applicatif n'est modifié. Les projets sans provenance Back fiable et les conflits sont refusés. À utiliser en développement, avant publication Git du projet ; le déploiement VPS reste indépendant.
+Pour les procédures internes et les historiques, consultez [les notes de maintenance](../maintainer/).
 
-Le **site MkDocs développeur** suit un cycle distinct : `create-project`
-le construit dès l'installation des composants, puis le reconstruit après
-l'installation et la synchronisation des modules natifs, avant le Wizard.
-Tooling le régénère également **automatiquement après une opération
-`symsvel require`, `symsvel update` ou `symsvel remove` réussie**, ainsi
-qu'après une mise à jour globale ; en cas de rollback, aucune publication
-documentaire n'a lieu. La commande `symsvel documentation:build-dev` permet
-de le régénérer manuellement après une édition directe de documents.
-Seules les pages de scope
-`dev` sont copiées dans `dev-doc/docs/symsvel/`, jamais les guides
-`admin` ou `user`. Le site statique demeure strictement local.
+### Distribution SymSvel
 
-## Release v0.3.0 (24/11/2026)
+Le canal stable utilise `https://packages.symsvel.com`. En `--dev`, la CLI retire ce dépôt Satis du projet initial pour privilégier les sources GitHub de développement ; le catalogue de développement est accessible sur `https://packages-dev.symsvel.com`.
 
-Conserve `documentation:build-dev` de la v0.2.1, ajoute `update back` et l'enregistrement de provenance native à la création. Le smoke test contrôle la version annoncée et les délégations. La publication doit suivre les composants compatibles et leurs CI vertes. CT stable sans `--dev` distinct.
+### Technical output language
 
-## Permissions runtime locales (25/11/2026)
+The CLI emits its own help, progress and error diagnostics in English, independently of the project locale. Commands, options, exit codes and setup URLs are unchanged. Output from external programs is not translated. Tests cover the English diagnostics on supported platforms.
 
-Lors d'un `create-project`, la CLI prépare des ACL nominatives sur `backend/var/cache` et `backend/var/log` **avant** le premier `composer install` (donc avant le warmup Symfony). Elle détecte un unique compte de worker PHP-FPM actif, distinct du compte CLI ; un master root n'est jamais sélectionné. Sur un poste de développement individuel, on peut définir `SYMSVEL_HTTP_USER` avant la création pour sélectionner explicitement le compte du projet. En cas de plusieurs pools, de serveur arrêté, de détection non disponible ou d'ACL refusée, la CLI affiche un diagnostic ; aucune élévation automatique de privilèges ni ouverture globale des droits n'est tentée.
 
-Pour un projet existant, depuis le workspace ou le backend :
+FR : en Setup local POSIX avec un compte PHP-FPM distinct, définir SYMSVEL_HTTP_USER si la détection est ambiguë. La finalisation Documents vérifie le propriétaire du stockage ; transférer uniquement le volume neuf et vide au compte HTTP avec l'administrateur système et qualifier le probe sous ce compte. permissions:fix ne change pas les droits documentaires.
 
-```bash
-symsvel permissions:fix --http-user=COMPTE_HTTP
-```
+EN: on local POSIX Setup with a separate PHP-FPM account, set SYMSVEL_HTTP_USER when detection is ambiguous. Documents completion checks storage ownership; coordinate transfer of only a new empty volume to the HTTP account with the system administrator and qualify the probe under that account. permissions:fix does not change document permissions.
 
-Remplacer `COMPTE_HTTP` par le véritable utilisateur du pool PHP du projet. Sans option, la commande utilise `SYMSVEL_HTTP_USER` ou la détection PHP-FPM. macOS utilise `chmod +a` et Linux `setfacl` (paquet système `acl`, à installer si nécessaire). L'extension PHP POSIX est requise pour cette opération. Les ACL de répertoires sont héritables par les nouveaux fichiers et sous-répertoires, notamment lors des warmups et `cache:clear`. Les ACL existantes ne sont pas supprimées ; si le compte CLI ne possède pas les fichiers à réparer, l'opération peut échouer et nécessite une intervention ciblée de l'administrateur local. Exécuter la CLI comme développeur, jamais root. Aucun changement de `.env.local`, secrets, base SQLite, métadonnées privées ou autre dossier `var` ; les liens symboliques et fichiers à liens physiques multiples sont refusés. Les droits des ancêtres du workspace doivent permettre l'accès HTTP. Ne pas utiliser sur un serveur partagé ou de production : la politique de droits de l'hébergeur reste indépendante (ADR 0006).
 
-Régression : CT stable du 25/11/2026, Twig incapable de créer `var/cache/dev/twig/7d` lors du mail de confirmation App ; correction manuelle des ACL validée par le mainteneur. La CI vérifie le partage réel avec deux comptes sur Linux et macOS, l'héritage et l'exclusion de SQLite. Un nouveau CT de zéro, avec envoi de mail et mise à jour, reste nécessaire avant publication.
+FR : la préparation automatique locale du stockage est intégrée à create-project et setup sur POSIX. Autoriser ponctuellement le transfert si le terminal le demande ; après refus, reprendre avec symsvel setup. Aucun transfert de données existantes, aucune ACL partagée. Les versions antérieures et Windows conservent le parcours précédent.
 
-**Limites des ACL et régression CI :** macOS accorde également `writeattr` pour les dates des fichiers et `search,delete_child` aux répertoires. Sous Linux, le masque POSIX hérité est limité par le mode demandé lors de la création ou par un `chmod` ultérieur : les répertoires créés en `0777` par Symfony/Twig héritent des droits nominatifs, tandis qu'un mode explicite `0755` peut retirer l'écriture partagée. La CLI ne modifie ni l'umask global ni les modes imposés par une application ; `permissions:fix` répare les entrées existantes accessibles au propriétaire. Les tests couvrent la modification d'un fichier existant, la publication atomique et l'invalidation d'un cache, les logs et le cas restrictif Linux.
+EN: automatic local storage preparation is integrated into create-project and setup on POSIX. Explicitly authorize the handoff if prompted in the terminal; after refusal, resume with symsvel setup. No existing data transfer or shared ACL. Older versions and Windows retain their previous flow.
 
-**Second CT macOS (25/11/2026) :** le champ `comm` de `ps` affichait un titre de processus tronqué (`php-fpm: pool ww`) et empêchait la détection automatique. La CLI utilise désormais `ps -axww -o uid= -o args=` et identifie les titres complets des workers, en excluant le master et les UID root. Le test reprend les titres constatés sur Homebrew et couvre la détection automatique jusqu'à la pose réelle des ACL avec une sortie `ps` contrôlée, sur les deux OS. Un CT réel reste requis pour confirmer la détection sur la machine du mainteneur.
+
+## Modules optionnels publics / Public optional modules
+
+FR : `create-project` propose les modules publics compatibles avant toute création du projet. Sur macOS/Linux avec un terminal ANSI compatible : Haut/Bas, Espace, Entrée ; Ctrl+C annule avant création. Les autres consoles (dont Windows natif) conservent la sélection numérique. Toutes les cases sont initialement décochées. `--modules=brevo,google-login` sélectionne explicitement les slugs ; `--modules=none` ou un terminal non interactif sans sélection conserve le socle seul sans accès réseau de découverte. Un catalogue indisponible déclenche un avertissement et poursuit avec le socle en mode interactif ; une sélection explicite non vérifiable ou incompatible échoue avant la transaction. Le catalogue du canal stable/dev est consulté en lecture seule par son index Satis natif et ses includes vérifiés. Le plus récent enregistrement stable ou dev-dev doit déclarer `extra.symsvel-module.catalogue` (`schema: 1`, `name` et `description` FR/EN, `requiresAny` liste de scopes alternatifs, vide si aucun prérequis). Seuls les modules explicitement déclarés optionnels dans le catalogue sont proposés ; le manifeste natif du Back effectivement sélectionné reste l'autorité et est revérifié avant la transaction. Les libellés de sélection utilisent les mécanismes natifs Symfony Translation avec fallback EN et la langue du terminal ; l'entrée utilise Symfony Console. Les modules natifs sont installés et synchronisés par le bootstrap natif existant. Une seconde transaction, limitée aux modules publics sélectionnés et gardée par Tooling, intervient uniquement après succès du socle et avant Setup ; GitHub VCS reste le resolver du canal dev. La publication Satis doit être effective pour voir les métadonnées. Aucun module optionnel n'est activé automatiquement dans les Settings.
+
+EN: `create-project` offers compatible public modules before creating the project. On compatible macOS/Linux ANSI terminals: Up/Down, Space, Enter; Ctrl+C cancels before creation. Other consoles (including native Windows) retain numeric selection. All choices start unchecked. `--modules=brevo,google-login` explicitly selects slugs; `--modules=none` or a noninteractive terminal without a selection installs only the baseline without discovery network access. An unavailable catalogue warns and continues with the baseline interactively; unverifiable or incompatible explicit selections fail before the transaction. The stable/dev Satis index and its verified includes provide read-only discovery. The latest stable or dev-dev record must declare `extra.symsvel-module.catalogue` (`schema: 1`, EN/FR `name` and `description`, `requiresAny` list of alternative scopes, empty if unrestricted). Only modules explicitly opting in to optional discovery are offered; the selected Back native manifest remains authoritative and is checked before the transaction. Selection text uses native Symfony Translation with EN fallback and terminal locale, and input uses Symfony Console. Native packages are installed and synchronized using the existing native bootstrap. A second Tooling-guarded transaction for selected public modules runs only after successful native installation and before Setup; GitHub VCS remains the dev resolver. Satis publication must have completed for metadata to be visible. Optional features are not automatically enabled in Settings.
+
+
+FR : le format de découverte reconnaît le nom Satis natif `include/all$<sha1>.json` (ainsi que la variante sans signe dollar). Le test utilise le nom natif et vérifie l'empreinte avant lecture des données.
+
+EN: discovery accepts the native Satis `include/all$<sha1>.json` name (and the variant without a dollar sign). The fixture uses the native name and verifies the digest before reading package metadata.
+
+FR : le fixture de catalogue utilise littéralement le caractère dollar Satis, sans modifier la règle de découverte.
+
+EN: the catalogue fixture preserves the literal Satis dollar character without changing discovery policy.
+
+
+FR : les composants Symfony Console, HttpClient et Translation sont des dépendances Composer de la CLI, indépendantes du projet. Installer avec `composer install --no-interaction --no-plugins --no-scripts` dans le dossier CLI lors de l'installation/mise à jour. Pour les installations existantes, la CLI prépare automatiquement son vendor manquant à la première sélection ; `--modules=none` et les exécutions non interactives sans sélection ne le chargent pas. Le mode clavier POSIX restaure le TTY et le curseur après confirmation, annulation et exception. La CI teste un véritable pseudo-terminal sur macOS/Linux ainsi que le traitement des sélections et les dictionnaires sous Windows.
+
+EN: Symfony Console, HttpClient and Translation are CLI-owned Composer dependencies, independent of the project. Run `composer install --no-interaction --no-plugins --no-scripts` in the CLI directory when installing/upgrading. Existing installations automatically prepare a missing CLI vendor on first selection; `--modules=none` and noninteractive runs without a selection do not load it. POSIX keyboard mode restores the TTY and cursor after confirmation, cancellation and exceptions. CI exercises a real pseudo-terminal on macOS/Linux and selection/dictionary logic on Windows.
+
+FR : les versions de la CLI sont verrouillées par son propre composer.lock, généré par Composer en CI. Les vérifications Composer validate/audit et les tests de terminal font partie de la CI/release. Le test d'exclusion des modules natifs charge explicitement les dépendances CLI.
+
+EN: CLI dependencies are pinned by its own Composer-generated composer.lock. Composer validate/audit and terminal checks are part of CI/release. The native exclusion fixture explicitly loads CLI dependencies.
+
+FR : les diagnostics du test PTY distinguent les attributs avant/après en cas d'échec de restauration. EN: PTY failure diagnostics identify before/after attributes without weakening the assertion.
+
+FR : sur Darwin, le retour au mode canonique positionne transitoirement PENDIN, état du noyau documenté par stty/termios. Une seconde restauration stty ne supprime pas cet état. La qualification exige l'égalité de tous les autres attributs, puis une saisie canonique réelle avec écho et l'égalité intégrale du snapshot après lecture. Les instructions tiennent sur deux lignes et le compteur n'utilise pas le séparateur de pluriels du traducteur Symfony.
+
+EN: Darwin temporarily sets the kernel-managed PENDIN state on return to canonical mode, as documented by stty/termios. Reapplying stty does not clear it. Qualification requires equality of all other attributes, then a real canonical input with echo and full snapshot equality after the read. Key instructions span two lines and the position counter avoids Symfony's plural separator.
+
+
+FR : les deux transactions gardent `SYMSVEL_DEFER_BUILDS=1` ; la synchronisation finale et la documentation précèdent le Setup, qui exécute les migrations du graphe complet. En cas d'échec de la seconde passe, le socle est conservé et le Setup n'est pas ouvert. Une ancienne version stable de Tooling qui ne fournit pas le garde-fou facultatif est refusée explicitement au lieu de contourner le bootstrap natif.
+
+EN: both transactions retain `SYMSVEL_DEFER_BUILDS=1`; final synchronization and documentation precede Setup, which runs migrations for the complete graph. If the second stage fails, the baseline is retained and Setup is not opened. Older stable Tooling without the optional guard is explicitly refused instead of bypassing native bootstrap.
+
+## Préparation des permissions runtime / Runtime permissions preparation
+
+FR : avant de créer le projet, la CLI vérifie l'identité PHP HTTP détectable. Un compte PHP-FPM unique reste le candidat automatique ; plusieurs comptes ou Apache sans worker PHP-FPM nécessitent `SYMSVEL_HTTP_USER` (compte PHP effectif du projet, ou compte CLI pour un usage CLI seul). Une liste de processus ne prouve pas le SAPI d'un vhost : indiquer explicitement le compte si le candidat FPM ne correspond pas au projet. En absence de worker détecté, le parcours CLI seul reste possible, mais l'accès HTTP externe n'est pas qualifié. Les racines cache/log sont créées avant Composer même dans ce cas. Une erreur de préparation ACL interrompt désormais l'installation au lieu de poursuivre ; le dossier éventuellement créé est conservé. La CLI initialise ses dépendances Symfony natives avant cette étape, même sans module facultatif. Aucun chmod global ni changement des droits documentaires. La conservation des ACL après Composer nécessite le Back corrigé ; les anciens Back stables restent inchangés.
+
+EN: before project creation, the CLI checks the detectable PHP HTTP identity. A unique PHP-FPM account remains the automatic candidate; multiple accounts or Apache without a PHP-FPM worker require `SYMSVEL_HTTP_USER` (the project's effective PHP account, or the CLI account for CLI-only usage). A process list does not prove a virtual host's SAPI: explicitly configure the account if the FPM candidate does not match the project. Without detected workers, CLI-only setup remains possible, but external HTTP access is unqualified. Cache/log roots are created before Composer even in that case. ACL preparation failure now stops installation rather than continuing; any already created directory is retained. The CLI initializes its native Symfony dependencies before this step, even without optional modules. No global chmod or document permission change. ACL preservation after Composer requires the corrected Back; older stable Back versions are unchanged.

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require dirname(__DIR__).'/src/RuntimePermissions.php';
+require dirname(__DIR__).'/src/Cli.php';
 
 use SymSvelCli\RuntimePermissions;
 
@@ -25,6 +26,16 @@ function runAclTest(array $args): void
 check(RuntimePermissions::workerIds("    0 php-fpm: master process (/opt/homebrew/etc/php/8.4/php-fpm.conf)\n   70 php-fpm: pool www\n   70 php-fpm: pool www\n") === [70], 'Darwin Homebrew worker regression');
 check(RuntimePermissions::workerIds("0 php-fpm: master process\n33 php-fpm: pool www\n33 php-fpm8.4: pool www\n999 bash php-fpm: pool bogus\n44 php-fpm: pool other\n") === [33, 44], 'Linux workers, deduplication and ambiguity');
 check(RuntimePermissions::workerIds("0 php-fpm: master process\n0 php-fpm: pool root\n33 grep php-fpm: pool www\n") === [], 'Master, root and unrelated commands must not be selected');
+
+check(RuntimePermissions::hasApacheWorkers("0 /usr/sbin/httpd -k start\n70 /opt/homebrew/opt/httpd/bin/httpd -k start\n"), 'Apache macOS worker');
+check(RuntimePermissions::hasApacheWorkers("33 /usr/sbin/apache2 -k start\n"), 'Apache Linux worker');
+check(!RuntimePermissions::hasApacheWorkers("0 /usr/sbin/httpd -k start\n42 grep apache2\n42 bash httpd\n"), 'Apache master and unrelated commands must not qualify');
+
+// Native translator must provide complete and matching permission messages.
+$catalogue = \SymSvelCli\OptionalModuleCatalogue::messages();
+foreach (['acl_apache_ambiguous', 'acl_fpm_ambiguous', 'acl_cli_only', 'acl_same_account', 'acl_applied'] as $key) {
+    check(isset($catalogue['en'][$key], $catalogue['fr'][$key]) && $catalogue['en'][$key] !== $catalogue['fr'][$key], 'Missing localized ACL message: '.$key);
+}
 
 // Real multi-user test on CI; no sudo or account creation in product code.
 $http = getenv('SYMSVEL_ACL_TEST_HTTP_USER');
@@ -57,13 +68,67 @@ try {
     try {
         putenv('PATH='.$root.'/bin'.PATH_SEPARATOR.(string) $oldPath);
         putenv('SYMSVEL_HTTP_USER');
+        check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Setup writer detection must reuse the native FPM account resolver');
         $message = RuntimePermissions::prepare($root);
-        check(str_contains($message, 'ACL runtime CLI/HTTP :') && str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
+        check(str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
+        file_put_contents($ps, "#!/bin/sh\nprintf '%s\\n' '0 /usr/sbin/httpd -k start' '".$account['uid']." /usr/sbin/httpd -k start'\n");
+        $refused = false;
+        try {
+            RuntimePermissions::resolvePosixHttpAccount();
+        } catch (RuntimeException $error) {
+            $refused = str_contains($error->getMessage(), 'SYMSVEL_HTTP_USER');
+        }
+        check($refused, 'Apache-only detection must require an explicit PHP identity');
+        putenv('SYMSVEL_HTTP_USER='.$http);
+        check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Explicit account must override Apache ambiguity');
+        putenv('SYMSVEL_HTTP_USER');
+        file_put_contents($ps, "#!/bin/sh\nexit 0\n");
+        check(RuntimePermissions::resolvePosixHttpAccount() === null, 'No HTTP worker must preserve CLI-only setup');
+        $cliOnly = $root.'/cli-only';
+        mkdir($cliOnly);
+        RuntimePermissions::prepare($cliOnly);
+        check(is_dir($cliOnly.'/var/cache') && is_dir($cliOnly.'/var/log'), 'CLI-only setup must create runtime anchors');
     } finally {
         putenv($oldPath === false ? 'PATH' : 'PATH='.$oldPath);
         putenv($oldHttpUser === false ? 'SYMSVEL_HTTP_USER' : 'SYMSVEL_HTTP_USER='.$oldHttpUser);
     }
     RuntimePermissions::prepare($root, $http);
+    // The Setup adapter must delegate to the native launcher before returning
+    // a trusted qualification indication. No actual privilege operation here;
+    // Tooling's own two-account fixture exercises the physical handoff.
+    $backend = $root.'/backend';
+    $documents = $backend.'/vendor/symsvel-framework/module-documents/back/src';
+    $tooling = $backend.'/vendor/symsvel-framework/tooling/bin';
+    mkdir($documents, 0755, true);
+    mkdir($tooling, 0755, true);
+    file_put_contents($documents.'/DocumentsBundle.php', '<?php');
+    $launcher = $tooling.'/symsvel-local-document-storage.php';
+    file_put_contents($launcher, '<?php file_put_contents($argv[1]."/writer.json", json_encode(array_slice($argv, 1)));');
+    $method = new ReflectionMethod(\SymSvelCli\Cli::class, 'prepareLocalDocumentWriter');
+    $previous = getenv('SYMSVEL_HTTP_USER');
+    try {
+        putenv('SYMSVEL_HTTP_USER='.$http);
+        $environment = $method->invoke(null, $backend, [
+            'SYMSVEL_SETUP_DOCUMENT_WRITER_UID' => '0',
+            'SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED' => 'untrusted',
+        ]);
+        check(json_decode(file_get_contents($backend.'/writer.json'), true) === [$backend, (string) $account['uid']], 'Native launcher delegation');
+        check($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] === (string) $account['uid'], 'Trusted selected writer UID');
+        check($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED'] === '1', 'Qualification flag only after successful native launcher');
+        file_put_contents($launcher, '<?php exit(1);');
+        $failed = false;
+        try {
+            $method->invoke(null, $backend, []);
+        } catch (RuntimeException) {
+            $failed = true;
+        }
+        check($failed, 'Failed native qualification must prevent the wizard');
+        unlink($launcher);
+        $environment = $method->invoke(null, $backend, ['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED' => '1']);
+        check(!isset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED']), 'Older Tooling cannot advertise qualification');
+    } finally {
+        putenv($previous === false ? 'SYMSVEL_HTTP_USER' : 'SYMSVEL_HTTP_USER='.$previous);
+    }
     // Existing warmed cache and new directories created after initial ACLs.
     runAclTest(['sudo', '-n', '-u', $http, 'mkdir', $root.'/var/cache/dev/twig/7d']);
     runAclTest(['sudo', '-n', '-u', $http, 'touch', $root.'/var/cache/dev/twig/old.php']);
@@ -90,7 +155,7 @@ try {
     try {
         RuntimePermissions::prepare($root, $http);
     } catch (RuntimeException $e) {
-        $refused = str_contains($e->getMessage(), 'Lien symbolique refusé');
+        $refused = str_contains($e->getMessage(), 'Symbolic link refused');
     }
     check($refused, 'Symlink must be rejected before ACL mutation');
     unlink($root.'/var/cache/outside');
