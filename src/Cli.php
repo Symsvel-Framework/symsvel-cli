@@ -325,12 +325,12 @@ HELP;
         $directory = $backend.'/.symsvel';
         $path = $directory.'/project.json';
         if (is_link($directory) || is_link($path) || !is_file($path)) {
-            throw new \RuntimeException('SymSvel channel missing or untrusted: '.$path);
+            throw new \RuntimeException(self::maintenanceMessage('maintenance_channel_missing', ['%path%'=>$path]));
         }
         $configuration = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($configuration) || ($configuration['schema'] ?? null) !== 1
             || !in_array($configuration['channel'] ?? null, ['stable', 'dev'], true)) {
-            throw new \RuntimeException('Invalid SymSvel channel: '.$path);
+            throw new \RuntimeException(self::maintenanceMessage('maintenance_channel_invalid', ['%path%'=>$path]));
         }
         return $configuration['channel'];
     }
@@ -743,6 +743,19 @@ HELP;
         return null;
     }
 
+    /** Native CLI catalogue; never install dependencies to display a diagnostic. */
+    private static function maintenanceMessage(string $key, array $parameters = []): string
+    {
+        $autoload = dirname(__DIR__).'/vendor/autoload.php';
+        if (is_file($autoload)) {
+            require_once $autoload;
+        }
+        $message = class_exists(\Symfony\Component\Translation\Translator::class)
+            ? OptionalModuleCatalogue::translator()->trans($key, $parameters)
+            : strtr(OptionalModuleCatalogue::messages()[OptionalModuleCatalogue::locale()][$key], $parameters);
+        return '[cli.'.$key.'] '.$message;
+    }
+
     /** Delegate recovery without booting Symfony, installing dependencies or resolving the project channel. */
     private static function recovery(string $command, array $args): int
     {
@@ -751,10 +764,9 @@ HELP;
             require_once $autoload;
         }
         if (!class_exists(\Symfony\Component\Translation\Translator::class)) {
-            fwrite(STDERR, OptionalModuleCatalogue::messages()[OptionalModuleCatalogue::locale()]['recovery_cli_runtime_unavailable'].PHP_EOL);
+            fwrite(STDERR, self::maintenanceMessage('recovery_cli_runtime_unavailable').PHP_EOL);
             return 1;
         }
-        $translator = OptionalModuleCatalogue::translator();
         $directory = getcwd();
         // Recovery may need to run with missing manifests, provenance or console.
         // Never climb to an enclosing workspace and never guess between two launchers.
@@ -763,14 +775,14 @@ HELP;
             static fn (string $candidate): bool => is_file($candidate.'/scripts/symsvel-composer-transaction.php'),
         ));
         if (count($candidates) !== 1) {
-            fwrite(STDERR, $translator->trans('recovery_project_unavailable').PHP_EOL);
+            fwrite(STDERR, self::maintenanceMessage('recovery_project_unavailable').PHP_EOL);
             return 1;
         }
         $backend = $candidates[0];
         $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
         $process = @proc_open([PHP_BINARY, $launcher, $command, ...$args], [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $backend);
         if (!is_resource($process)) {
-            fwrite(STDERR, $translator->trans('recovery_launch_failed').PHP_EOL);
+            fwrite(STDERR, self::maintenanceMessage('recovery_launch_failed').PHP_EOL);
             return 1;
         }
         // Status 1 can be an interrupted marker, not a process failure.
@@ -782,19 +794,19 @@ HELP;
         // The Back skeleton is not a Composer dependency of itself.
         if (($args[0] ?? null) === 'back') {
             if (count($args) !== 1) {
-                throw new \RuntimeException('symsvel update back does not accept additional arguments.');
+                throw new \RuntimeException(self::maintenanceMessage('maintenance_back_usage'));
             }
             self::assertRequirements(true);
             $backend = self::findBackend(getcwd());
             if ($backend === null) {
-                throw new \RuntimeException('SymSvel project not found (composer.json + bin/console).');
+                throw new \RuntimeException(self::maintenanceMessage('maintenance_project_missing'));
             }
             self::readProjectChannel($backend);
             $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
             if (!is_file($launcher)) {
-                throw new \RuntimeException('Transaction launcher missing: '.$launcher);
+                throw new \RuntimeException(self::maintenanceMessage('maintenance_launcher_missing', ['%path%'=>$launcher]));
             }
-            self::run([PHP_BINARY, $launcher, 'update-back'], $backend);
+            self::run([PHP_BINARY, $launcher, 'update-back'], $backend, maintenanceOperation: 'symsvel update back');
             return 0;
         }
         // Component names are reserved CLI targets, not Composer packages.
@@ -804,10 +816,10 @@ HELP;
             self::assertRequirements(true);
             $backend = self::findBackend(getcwd());
             if ($backend === null) {
-                throw new \RuntimeException('SymSvel project not found (composer.json + bin/console).');
+                throw new \RuntimeException(self::maintenanceMessage('maintenance_project_missing'));
             }
             self::readProjectChannel($backend);
-            self::run([PHP_BINARY, 'bin/console', 'symsvel:component:update', $args[0], '--no-interaction'], $backend);
+            self::run([PHP_BINARY, 'bin/console', 'symsvel:component:update', $args[0], '--no-interaction'], $backend, maintenanceOperation: 'symsvel update '.$args[0]);
             return 0;
         }
 
@@ -819,22 +831,22 @@ HELP;
         self::assertRequirements(false);
         $backend = self::findBackend(getcwd());
         if ($backend === null) {
-            throw new \RuntimeException('SymSvel project not found (composer.json + bin/console).');
+            throw new \RuntimeException(self::maintenanceMessage('maintenance_project_missing'));
         }
         $channel = self::readProjectChannel($backend);
         $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
         if (!is_file($launcher)) {
-            throw new \RuntimeException('Transaction launcher missing: '.$launcher.'. Update symsvel-tooling.');
+            throw new \RuntimeException(self::maintenanceMessage('maintenance_launcher_old', ['%path%'=>$launcher]));
         }
         if ($command !== 'update' && $args === []) {
-            throw new \RuntimeException($command.' requires a package name.');
+            throw new \RuntimeException(self::maintenanceMessage('maintenance_package_required', ['%operation%'=>$command]));
         }
         if (in_array('--bootstrap', $args, true) && $command !== 'require') {
-            throw new \RuntimeException('--bootstrap is reserved for symsvel require.');
+            throw new \RuntimeException(self::maintenanceMessage('maintenance_bootstrap_reserved'));
         }
         // Provenance is persisted, never supplied as an operation-specific CLI flag.
         if (in_array('--dev', $args, true)) {
-            throw new \RuntimeException('--dev is reserved for create-project; the project channel is already recorded.');
+            throw new \RuntimeException(self::maintenanceMessage('maintenance_dev_reserved'));
         }
         if ($channel === 'dev' && $command === 'require') {
             // Only SymSvel packages follow the framework's dev branch channel.
@@ -847,7 +859,7 @@ HELP;
                 $args[] = '--dev';
             }
         }
-        self::run(array_merge([PHP_BINARY, $launcher, $command], $args), $backend);
+        self::run(array_merge([PHP_BINARY, $launcher, $command], $args), $backend, maintenanceOperation: 'symsvel '.$command);
         return 0;
     }
 
@@ -982,21 +994,21 @@ HELP;
         }
     }
 
-    private static function run(array $argv, string $cwd, array $environment = []): void
+    private static function run(array $argv, string $cwd, array $environment = [], ?string $maintenanceOperation = null): void
     {
         if (PHP_OS_FAMILY === 'Windows' && ($argv[0] ?? null) === 'composer') {
             $composer = self::windowsComposer() ?? throw new \RuntimeException('Windows Composer not found: use Composer-Setup (composer.bat and composer.phar).');
             $argv = [...$composer, ...array_slice($argv, 1)];
         }
-        echo '[symsvel] '.implode(' ', array_map('escapeshellarg', $argv)).PHP_EOL;
+        echo '[symsvel] '.($maintenanceOperation ?? implode(' ', array_map('escapeshellarg', $argv))).PHP_EOL;
         $env = $environment === [] ? null : array_merge(getenv() ?: [], $_ENV, $environment);
         $process = proc_open($argv, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $cwd, $env);
         if (!is_resource($process)) {
-            throw new \RuntimeException('Unable to start the command.');
+            throw new \RuntimeException($maintenanceOperation === null ? 'Unable to start the command.' : self::maintenanceMessage('maintenance_start_failed'));
         }
         $status = proc_close($process);
         if ($status !== 0) {
-            throw new \RuntimeException('Command failed (exit code '.$status.').');
+            throw new \RuntimeException($maintenanceOperation === null ? 'Command failed (exit code '.$status.').' : self::maintenanceMessage('maintenance_process_failed', ['%code%'=>(string) $status]));
         }
     }
 }

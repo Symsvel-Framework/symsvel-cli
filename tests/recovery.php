@@ -64,6 +64,12 @@ try {
     [$code, $out] = callRecovery($root, ['--help']);
     check($code === 0 && str_contains($out, 'symsvel recovery:status') && str_contains($out, '--verified-database'), 'Help missing recovery');
 
+    foreach (['en', 'fr_FR', 'de_DE'] as $locale) {
+        [$code, $out, $err] = callRecovery($root, ['update', 'back', '--invalid'], $locale);
+        check($code === 1 && $out === '' && str_contains($err, '[cli.maintenance_back_usage]'), 'Maintenance usage identity missing');
+        check(str_contains($err, $locale === 'fr_FR' ? 'aucun argument' : 'additional arguments'), 'Maintenance usage locale mismatch');
+    }
+
     mkdir($backend.'/nested');
     [$code, $out, $err] = callRecovery($backend.'/nested', ['recovery:status'], 'fr_FR');
     check($code === 1 && $out === '' && str_contains($err, 'lanceur transactionnel'), 'Do not select enclosing project; French diagnostic required');
