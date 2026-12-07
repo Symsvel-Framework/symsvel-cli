@@ -25,6 +25,7 @@ final class Cli
                 'make:module' => self::makeModule($args),
                 'module:migrate' => self::moduleMigrate($args),
                 'update' => self::update($args),
+                'recovery:status', 'recovery:finalize' => self::recovery($command, $args),
                 'require', 'remove' => self::composer($command, $args),
                 default => throw new \RuntimeException("Unknown command: $command"),
             };
@@ -54,6 +55,8 @@ Usage:
   symsvel require <package> [constraint] [--bootstrap]
   symsvel update [back|bo|app|front|package]
   symsvel remove <package>
+  symsvel recovery:status
+  symsvel recovery:finalize --transaction=ID --writers-stopped --verified-workspace [--verified-database]
   symsvel --version
 
 The CLI requires PHP, Composer and Git. create-project requires Node.js, npm and Python 3 (MkDocs)
@@ -738,6 +741,40 @@ HELP;
             $current = $parent;
         }
         return null;
+    }
+
+    /** Delegate recovery without booting Symfony, installing dependencies or resolving the project channel. */
+    private static function recovery(string $command, array $args): int
+    {
+        $autoload = dirname(__DIR__).'/vendor/autoload.php';
+        if (is_file($autoload)) {
+            require_once $autoload;
+        }
+        if (!class_exists(\Symfony\Component\Translation\Translator::class)) {
+            fwrite(STDERR, OptionalModuleCatalogue::messages()[OptionalModuleCatalogue::locale()]['recovery_cli_runtime_unavailable'].PHP_EOL);
+            return 1;
+        }
+        $translator = OptionalModuleCatalogue::translator();
+        $directory = getcwd();
+        // Recovery may need to run with missing manifests, provenance or console.
+        // Never climb to an enclosing workspace and never guess between two launchers.
+        $candidates = $directory === false ? [] : array_values(array_filter(
+            [$directory, $directory.'/backend'],
+            static fn (string $candidate): bool => is_file($candidate.'/scripts/symsvel-composer-transaction.php'),
+        ));
+        if (count($candidates) !== 1) {
+            fwrite(STDERR, $translator->trans('recovery_project_unavailable').PHP_EOL);
+            return 1;
+        }
+        $backend = $candidates[0];
+        $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
+        $process = @proc_open([PHP_BINARY, $launcher, $command, ...$args], [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $backend);
+        if (!is_resource($process)) {
+            fwrite(STDERR, $translator->trans('recovery_launch_failed').PHP_EOL);
+            return 1;
+        }
+        // Status 1 can be an interrupted marker, not a process failure.
+        return proc_close($process);
     }
 
     private static function update(array $args): int

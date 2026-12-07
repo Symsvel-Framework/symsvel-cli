@@ -39,6 +39,9 @@ final class OptionalModuleCatalogue
         return [
             'en' => [
                 'initializing' => 'Initializing project...',
+                'recovery_cli_runtime_unavailable' => 'CLI translation components unavailable. Repair the standalone CLI installation, not the interrupted project.',
+                'recovery_project_unavailable' => 'Recovery requires exactly one transaction launcher in the current directory or its backend directory. Run from the intended backend; preserve recovery evidence.',
+                'recovery_launch_failed' => 'Unable to start the recovery launcher. Preserve recovery evidence.',
                 'acl_apache_ambiguous' => 'Apache workers detected without a PHP-FPM worker. Set SYMSVEL_HTTP_USER to the actual PHP HTTP account (or the CLI account for CLI-only use).',
                 'acl_fpm_ambiguous' => 'Multiple PHP-FPM accounts detected. Set SYMSVEL_HTTP_USER to the project PHP HTTP account, or use permissions:fix --http-user=ACCOUNT.',
                 'acl_cli_only' => 'No PHP-FPM or Apache worker detected; runtime prepared for the CLI only. External HTTP access has not been qualified. Set SYMSVEL_HTTP_USER before Setup or use permissions:fix --http-user=ACCOUNT.',
@@ -60,6 +63,9 @@ final class OptionalModuleCatalogue
             ],
             'fr' => [
                 'initializing' => 'Initialisation du projet...',
+                'recovery_cli_runtime_unavailable' => 'Composants de traduction de la CLI indisponibles. Réparez l’installation de la CLI autonome, pas le projet interrompu.',
+                'recovery_project_unavailable' => 'La récupération exige un seul lanceur transactionnel dans le dossier courant ou son dossier backend. Placez-vous dans le backend concerné et conservez les preuves de récupération.',
+                'recovery_launch_failed' => 'Impossible de démarrer le lanceur de récupération. Conservez les preuves de récupération.',
                 'acl_apache_ambiguous' => 'Processus Apache détectés sans processus PHP-FPM. Définissez SYMSVEL_HTTP_USER avec le compte PHP HTTP réel (ou celui de la CLI pour un usage CLI seul).',
                 'acl_fpm_ambiguous' => 'Plusieurs comptes PHP-FPM détectés. Définissez SYMSVEL_HTTP_USER avec le compte PHP HTTP du projet ou utilisez permissions:fix --http-user=COMPTE.',
                 'acl_cli_only' => 'Aucun processus PHP-FPM ni Apache détecté ; runtime préparé pour la CLI uniquement. Accès HTTP externe non qualifié. Définissez SYMSVEL_HTTP_USER avant le Setup ou utilisez permissions:fix --http-user=COMPTE.',
