@@ -32,6 +32,7 @@ jobs:
           composer validate --no-check-publish
           composer audit --locked
           php tests/smoke.php
+          php tests/recovery.php
           php tests/optional-modules.php
           python3 tests/terminal-checklist.py
       - name: Check tag matches advertised CLI version
