@@ -27,10 +27,12 @@ $root = sys_get_temp_dir().'/symsvel-recovery-cli-'.bin2hex(random_bytes(8));
 $backend = $root.'/backend';
 mkdir($backend.'/scripts', 0700, true);
 $launcher = $backend.'/scripts/symsvel-composer-transaction.php';
+$identity = bin2hex(random_bytes(16));
+file_put_contents($backend.'/recovery-fixture-id', $identity);
 file_put_contents($launcher, <<<'FIXTURE'
 <?php
 $arguments = array_slice($argv, 1);
-echo json_encode(['cwd' => getcwd(), 'args' => $arguments, 'locale' => getenv('LC_ALL')], JSON_THROW_ON_ERROR);
+echo json_encode(['cwd' => getcwd(), 'identity' => is_file('recovery-fixture-id') ? file_get_contents('recovery-fixture-id') : null, 'args' => $arguments, 'locale' => getenv('LC_ALL')], JSON_THROW_ON_ERROR);
 fwrite(STDERR, 'child diagnostic');
 exit(match ($arguments) {
     ['recovery:status'] => 1,
@@ -43,12 +45,19 @@ try {
     [$code, $out, $err] = callRecovery($root, ['recovery:status'], 'fr_FR');
     $result = json_decode($out, true, 16, JSON_THROW_ON_ERROR);
     check($code === 1 && $err === 'child diagnostic', 'Status and child stderr must be preserved');
-    check($result === ['cwd' => realpath($backend), 'args' => ['recovery:status'], 'locale' => 'fr_FR'], 'Root delegation mismatch');
+    // Windows may spell the same working directory differently from realpath()
+    // (separator, drive-letter or directory case). Prove the fixture identity
+    // through a relative read, rather than comparing platform-dependent strings.
+    check($result['identity'] === $identity, 'Root delegation selected the wrong backend: '.json_encode($result['cwd']));
+    check($result['args'] === ['recovery:status'], 'Root delegation changed the arguments: '.json_encode($result['args']));
+    check($result['locale'] === 'fr_FR', 'Root delegation changed the locale: '.json_encode($result['locale']));
 
     $arguments = ['recovery:finalize', '--transaction='.str_repeat('a', 32), '--writers-stopped', '--verified-workspace', '--verified-database'];
     [$code, $out, $err] = callRecovery($backend, $arguments);
     check($code === 0 && $err === 'child diagnostic', 'Finalize must preserve successful child status');
-    check(json_decode($out, true, 16, JSON_THROW_ON_ERROR)['args'] === $arguments, 'Confirmation arguments changed');
+    $result = json_decode($out, true, 16, JSON_THROW_ON_ERROR);
+    check($result['identity'] === $identity, 'Direct delegation selected the wrong backend');
+    check($result['args'] === $arguments, 'Confirmation arguments changed');
     [$code, $out] = callRecovery($backend, ['recovery:status', '--invalid']);
     check($code === 2, 'Usage exit code must be preserved');
     check(json_decode($out, true, 16, JSON_THROW_ON_ERROR)['args'] === ['recovery:status', '--invalid'], 'Usage validation belongs to Tooling');
