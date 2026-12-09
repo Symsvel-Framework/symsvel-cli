@@ -95,6 +95,10 @@ Avec le Tooling intégrant la mise à jour globale, `symsvel update` couvre Back
 
 With the global-update Tooling, `symsvel update` covers Back, Composer dependencies and installed interfaces while respecting local changes and the project channel. Real qualification is ongoing on `dev`.
 
+FR : avec Tooling compatible, `symsvel recovery:status` consulte un marqueur de transaction de développement interrompue ; `symsvel recovery:finalize` permet son acquittement explicite uniquement après vérification opérateur. Voir la procédure de récupération (qualification draft, pas de restauration automatique).
+
+EN: with compatible Tooling, `symsvel recovery:status` inspects an interrupted development transaction; `symsvel recovery:finalize` explicitly acknowledges it only after operator verification. See the recovery procedure (draft qualification, no automatic restore).
+
 La [référence des commandes](docs/reference/commandes.md) précise les variantes. Après l'installation, ouvrez dev-doc/site/index.html pour parcourir les guides du framework. Les guides Prise en main sont aussi disponibles dans le [dépôt Back](https://github.com/Symsvel-Framework/symsvel-back/tree/main/docs/guides).
 
 ## Mainteneurs

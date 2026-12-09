@@ -34,6 +34,7 @@ jobs:
       - run: php -l src/Cli.php
       - run: php -l tests/smoke.php
       - run: php tests/smoke.php
+      - run: php tests/recovery.php
       - run: php -l src/OptionalModuleCatalogue.php
       - run: php tests/optional-modules.php
       - run: php -l src/TerminalChecklist.php
@@ -62,6 +63,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y acl
       - run: composer install --no-interaction --no-plugins --no-scripts --prefer-dist
       - run: python3 tests/terminal-checklist.py
+      - run: php tests/recovery.php
       - run: php tests/runtime-permissions.php
         env:
           SYMSVEL_ACL_TEST_HTTP_USER: ${{ matrix.http-user }}
@@ -86,6 +88,7 @@ jobs:
       - run: php -l src/RuntimePermissions.php
       - run: composer install --no-interaction --no-plugins --no-scripts --prefer-dist
       - run: php tests/windows-smoke.php
+      - run: php tests/recovery.php
       - run: php tests/optional-modules.php
       - run: .\bin\symsvel.cmd --version
       - run: .\bin\symsvel.cmd doctor
