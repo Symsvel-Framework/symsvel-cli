@@ -24,13 +24,20 @@ final class RuntimePermissions
     /** Apache workers alone do not prove which SAPI executes this project's PHP. */
     public static function hasApacheWorkers(string $processes): bool
     {
+        return self::apacheIds($processes) !== [];
+    }
+
+    /** @return list<int> */
+    public static function apacheIds(string $processes): array
+    {
+        $ids = [];
         foreach (preg_split('/\R/', $processes) ?: [] as $line) {
             if (preg_match('~^\s*(\d+)\s+(?:\S*/)?(?:apache2|httpd)(?:\s|$)~D', $line, $match)
                 && (int) $match[1] > 0) {
-                return true;
+                $ids[] = (int) $match[1];
             }
         }
-        return false;
+        return array_values(array_unique($ids));
     }
 
     private static function message(string $key, array $parameters = []): string
@@ -47,7 +54,7 @@ final class RuntimePermissions
     }
 
     /** Resolve the configured or uniquely detected non-root HTTP account without changing ACLs. */
-    public static function resolvePosixHttpAccount(?string $httpUser = null): ?array
+    public static function resolvePosixHttpAccount(?string $httpUser = null, bool $interactive = false): ?array
     {
         if (!in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
             || !function_exists('posix_getpwuid') || !function_exists('posix_getpwnam')) {
@@ -61,29 +68,43 @@ final class RuntimePermissions
         }
         if ($httpUser !== null) {
             if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$/D', $httpUser)) {
-                throw new \RuntimeException('Invalid HTTP account name.');
+                throw new \RuntimeException(self::message('acl_invalid_account'));
             }
             $http = posix_getpwnam($httpUser);
             if ($http === false || $http['uid'] <= 0) {
-                throw new \RuntimeException('Unknown or privileged HTTP account: '.$httpUser);
+                throw new \RuntimeException(self::message('acl_invalid_account'));
             }
         } else {
             // Darwin comm is a truncated process title, not a reliable executable name.
             // Request only effective UID and full, untruncated arguments on both systems.
             $processes = self::command(['ps', '-axww', '-o', 'uid=', '-o', 'args=']);
             $ids = self::workerIds($processes);
-            if ($ids === []) {
-                if (self::hasApacheWorkers($processes)) {
-                    throw new \RuntimeException(self::message('acl_apache_ambiguous'));
-                }
+            $apache = self::apacheIds($processes);
+            if ($ids === [] && $apache === []) {
                 return null;
             }
-            if (count($ids) !== 1) {
-                throw new \RuntimeException(self::message('acl_fpm_ambiguous'));
+            if (count($ids) !== 1 || array_diff($apache, $ids) !== []) {
+                $key = $apache === [] ? 'acl_fpm_ambiguous' : ($ids === [] ? 'acl_apache_ambiguous' : 'acl_mixed_ambiguous');
+                $reason = self::message($key);
+                if (!$interactive || !OptionalModuleCatalogue::interactive()) {
+                    throw new \RuntimeException($reason);
+                }
+                $names = static fn (array $uids): string => implode(', ', array_map(
+                    static fn (int $uid): string => posix_getpwuid($uid)['name'] ?? (string) $uid, $uids
+                )) ?: '—';
+                $question = new \Symfony\Component\Console\Question\Question($reason.PHP_EOL.self::message('acl_choose_account', [
+                    '%apache%' => $names($apache), '%fpm%' => $names($ids),
+                ]));
+                $choice = (new \Symfony\Component\Console\Helper\QuestionHelper())->ask(
+                    new \Symfony\Component\Console\Input\ArgvInput([]),
+                    new \Symfony\Component\Console\Output\ConsoleOutput(),
+                    $question
+                );
+                return self::resolvePosixHttpAccount(trim((string) $choice));
             }
             $http = posix_getpwuid($ids[0]);
             if ($http === false) {
-                throw new \RuntimeException('PHP-FPM account not found.');
+                throw new \RuntimeException(self::message('acl_invalid_account'));
             }
         }
 

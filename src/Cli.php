@@ -156,7 +156,7 @@ HELP;
         self::assertRequirements(true, true);
         self::prepareSelectionRuntime();
         // Refuse ambiguous HTTP identity before creating the destination.
-        RuntimePermissions::resolvePosixHttpAccount();
+        $httpName = RuntimePermissions::resolvePosixHttpAccount(null, true)['name'] ?? null;
         // Gather all optional choices before creating or installing anything in the project.
         $optional = [];
         if ($requestedModules !== 'none' && ($requestedModules !== null || OptionalModuleCatalogue::interactive())) {
@@ -182,7 +182,7 @@ HELP;
             // authority. Reconcile with the actual checked-out Back manifest.
             $optional = self::reconcileOptionalModules($backend, $components, $optional);
             // Install inheritable runtime ACLs before Composer can warm the cache.
-            echo '[symsvel] '.RuntimePermissions::prepare($backend).PHP_EOL;
+            echo '[symsvel] '.RuntimePermissions::prepare($backend, $httpName).PHP_EOL;
             // Keep only the skeleton as a source checkout. Dependencies retain
             // normal dist installation rather than cloning every Git repository.
             self::run(['composer', 'install', '--prefer-dist', '--no-interaction'], $backend);
@@ -245,7 +245,7 @@ HELP;
             throw new \RuntimeException("Unable to open the backend for the Setup Wizard.");
         }
         try {
-            return self::setup([]);
+            return self::setup([], $httpName);
         } finally {
             chdir($previousDirectory);
         }
@@ -449,7 +449,7 @@ HELP;
      * Run the browser wizard under the same OS identity as the installer.
      * This avoids requiring Apache, Nginx or PHP-FPM to write project files.
      */
-    private static function setup(array $args): int
+    private static function setup(array $args, ?string $httpName = null): int
     {
         if ($args !== []) {
             throw new \RuntimeException('setup does not accept arguments.');
@@ -499,7 +499,7 @@ HELP;
             $environment['SYMSVEL_SETUP_NPM'] = $npm;
         }
         self::prepareSelectionRuntime();
-        $environment = self::prepareLocalDocumentWriter($backend, $environment);
+        $environment = self::prepareLocalDocumentWriter($backend, $environment, $httpName);
         echo '[symsvel] Local wizard: '.$url.PHP_EOL;
         echo '[symsvel] Server accessible only on this machine. Press Ctrl+C to stop.'.PHP_EOL;
         $process = proc_open(
@@ -518,7 +518,7 @@ HELP;
     }
 
     /** Delegate local storage preparation before opening the browser or starting PHP -S. */
-    private static function prepareLocalDocumentWriter(string $backend, array $environment): array
+    private static function prepareLocalDocumentWriter(string $backend, array $environment, ?string $httpName = null): array
     {
         // Never trust a qualification indication inherited from the shell.
         unset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'], $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED']);
@@ -527,7 +527,10 @@ HELP;
             || !function_exists('posix_geteuid')) {
             return $environment;
         }
-        $http = RuntimePermissions::resolvePosixHttpAccount();
+        $http = RuntimePermissions::resolvePosixHttpAccount($httpName, true);
+        if ($http !== null) {
+            $environment['SYMSVEL_HTTP_USER'] = $http['name'];
+        }
         $uid = $http['uid'] ?? posix_geteuid();
         $launcher = $backend.'/vendor/symsvel-framework/tooling/bin/symsvel-local-document-storage.php';
         if (is_file($launcher)) {
