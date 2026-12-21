@@ -13,6 +13,14 @@
 
 > SymSvel est en cours de développement. Utilisation à vos risques et périls.
 
+## Suivre les mises à jour
+
+Sur [symsvel-releases](https://github.com/Symsvel-Framework/symsvel-releases), choisissez **Watch → Custom → Releases → Apply**. Des ruptures restent possibles avant la validation prévue avec Symfony 8.4 LTS en novembre 2027.
+
+En terminal interactif, après une commande réussie (hors version et finalisation du setup), la CLI consulte un index public commun au maximum une fois par 24 h par cache utilisateur, même après un échec réseau. Elle compare localement sa version et les paquets Composer SymSvel stables installés dans le projet courant. Le squelette Back et les interfaces sont suivis via les annonces. Une version plus récente peut nécessiter une migration ou une modification des contraintes Composer.
+
+Aucun identifiant de projet, chemin ni inventaire de dépendances n’est envoyé. GitHub reçoit une requête HTTPS standard. Aucun changement automatique. Pour désactiver la vérification, définissez `SYMSVEL_NO_UPDATE_CHECK=1`. Elle est désactivée en CI. Le cache se trouve dans `symsvel/versions.json` sous XDG_CACHE_HOME, LOCALAPPDATA ou ~/.cache.
+
 ## 1. Prérequis
 
 PHP 8.4+, Composer 2, Git, Node.js, npm et Python 3 (venv et pip). Préparez PostgreSQL, MySQL, MariaDB ou SQLite, ainsi que le pilote PDO correspondant. Symfony CLI est facultative. Aucun Docker imposé.

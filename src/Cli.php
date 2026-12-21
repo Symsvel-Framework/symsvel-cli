@@ -8,11 +8,13 @@ require_once __DIR__.'/OptionalModuleCatalogue.php';
 
 final class Cli
 {
+    private const VERSION = '0.4.0';
+
     public static function main(array $args): int
     {
         $command = array_shift($args) ?? 'help';
         try {
-            return match ($command) {
+            $result = match ($command) {
                 'help', '--help', '-h' => self::help(),
                 '--version', '-V', 'version' => self::version(),
                 'doctor' => self::doctor($args),
@@ -29,6 +31,17 @@ final class Cli
                 'require', 'remove' => self::composer($command, $args),
                 default => throw new \RuntimeException("Unknown command: $command"),
             };
+            if ($result === 0 && !in_array($command, ['--version', '-V', 'version', 'setup:finalize'], true)) {
+                try {
+                    require_once __DIR__.'/UpdateNotice.php';
+                    if (UpdateNotice::enabled()) {
+                        UpdateNotice::show(self::findBackend(getcwd()), self::VERSION);
+                    }
+                } catch (\Throwable) {
+                    // An optional notice must never affect command status.
+                }
+            }
+            return $result;
         } catch (OptionalSelectionCancelled $e) {
             return 130;
         } catch (\Throwable $e) {
@@ -69,7 +82,7 @@ HELP;
 
     private static function version(): int
     {
-        echo "SymSvel CLI 0.4.0".PHP_EOL;
+        echo "SymSvel CLI ".self::VERSION.PHP_EOL;
         return 0;
     }
 
