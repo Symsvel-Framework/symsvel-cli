@@ -103,6 +103,11 @@ La [référence des commandes](docs/reference/commandes.md) précise les variant
 
 ## Mainteneurs
 
+FR — Le verrou CLI utilise `symfony/http-client` 8.1.15 comme Back. Après une mise à jour ciblée, vérifier le verrou avec `composer validate --no-check-publish` puis `composer audit --locked`.
+
+EN — The CLI lock pins `symfony/http-client` 8.1.15 like Back. After a targeted update, check the lock with `composer validate --no-check-publish` then `composer audit --locked`.
+
+
 Les notes de conception, historiques de CT et procédures internes sont conservés dans [docs/maintainer](docs/maintainer/). Ils ne font pas partie du guide d'utilisation.
 
 ## Licence MIT et contributions
