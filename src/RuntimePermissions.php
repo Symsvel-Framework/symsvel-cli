@@ -57,7 +57,7 @@ final class RuntimePermissions
     public static function resolvePosixHttpAccount(?string $httpUser = null, bool $interactive = false): ?array
     {
         if (!in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
-            || !function_exists('posix_getpwuid') || !function_exists('posix_getpwnam')) {
+            || !function_exists('posix_geteuid') || !function_exists('posix_getpwuid') || !function_exists('posix_getpwnam')) {
             return null;
         }
         if ($httpUser === null) {
@@ -89,18 +89,7 @@ final class RuntimePermissions
                 if (!$interactive || !OptionalModuleCatalogue::interactive()) {
                     throw new \RuntimeException($reason);
                 }
-                $names = static fn (array $uids): string => implode(', ', array_map(
-                    static fn (int $uid): string => posix_getpwuid($uid)['name'] ?? (string) $uid, $uids
-                )) ?: '—';
-                $question = new \Symfony\Component\Console\Question\Question($reason.PHP_EOL.self::message('acl_choose_account', [
-                    '%apache%' => $names($apache), '%fpm%' => $names($ids),
-                ]));
-                $choice = (new \Symfony\Component\Console\Helper\QuestionHelper())->ask(
-                    new \Symfony\Component\Console\Input\ArgvInput([]),
-                    new \Symfony\Component\Console\Output\ConsoleOutput(),
-                    $question
-                );
-                return self::resolvePosixHttpAccount(trim((string) $choice));
+                return self::chooseHttpAccount($ids, $apache, $reason);
             }
             $http = posix_getpwuid($ids[0]);
             if ($http === false) {
@@ -109,6 +98,79 @@ final class RuntimePermissions
         }
 
         return $http;
+    }
+
+    /** Ask once for ambiguous local servers; the saved choice is a cursor suggestion only. */
+    private static function chooseHttpAccount(array $fpm, array $apache, string $reason): array
+    {
+        require_once __DIR__.'/HttpAccountPreference.php';
+        $preference = HttpAccountPreference::local();
+        $candidates = [];
+        $choices = ['@other' => [
+            'name' => self::message('acl_other_account'),
+            'description' => self::message('acl_other_help'),
+        ]];
+        foreach (array_unique([...$fpm, ...$apache]) as $uid) {
+            $account = posix_getpwuid($uid);
+            if ($account === false || $uid <= 0 || !preg_match('/^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$/D', $account['name'])) {
+                continue;
+            }
+            $name = $account['name'];
+            $candidates[$name] = $uid;
+            $roles = array_filter([
+                in_array($uid, $fpm, true) ? 'PHP-FPM' : null,
+                in_array($uid, $apache, true) ? 'Apache' : null,
+            ]);
+            $choices[$name] = [
+                'name' => $name.' ('.implode(' / ', $roles).')',
+                'description' => self::message('acl_account_uid', ['%uid%' => (string) $uid]),
+            ];
+        }
+        $preferred = $preference?->preferred($candidates);
+        if ($preferred !== null) {
+            $choices[$preferred]['description'] .= ' · '.self::message('acl_last_choice');
+        }
+        $out = new \Symfony\Component\Console\Output\ConsoleOutput();
+        $input = new \Symfony\Component\Console\Input\ArgvInput([]);
+        $helper = new \Symfony\Component\Console\Helper\QuestionHelper();
+        $out->writeln($reason, \Symfony\Component\Console\Output\OutputInterface::OUTPUT_RAW);
+        $out->writeln(self::message('acl_choose_account'), \Symfony\Component\Console\Output\OutputInterface::OUTPUT_RAW);
+        $selected = TerminalChecklist::choose($choices, $out, OptionalModuleCatalogue::translator(), $preferred, true);
+        if ($selected === null) {
+            $keys = array_keys($choices);
+            $labels = array_column($choices, 'name');
+            $default = $preferred === null ? null : array_search($preferred, $keys, true);
+            $question = new \Symfony\Component\Console\Question\ChoiceQuestion(self::message('acl_number_prompt'), $labels, $default);
+            $question->setErrorMessage(self::message('acl_invalid_account'));
+            $question->setAutocompleterValues(null);
+            $answer = $helper->ask($input, $out, $question);
+            if (feof(STDIN)) {
+                throw new OptionalSelectionCancelled();
+            }
+            $index = array_search($answer, $labels, true);
+            if ($index === false) {
+                throw new \RuntimeException(self::message('acl_invalid_account'));
+            }
+            $selected = [$keys[$index]];
+        }
+        $name = $selected[0] ?? '@other';
+        if ($name === '@other') {
+            $question = new \Symfony\Component\Console\Question\Question(self::message('acl_manual_account'));
+            $name = trim((string) $helper->ask($input, $out, $question));
+            if (feof(STDIN)) {
+                throw new OptionalSelectionCancelled();
+            }
+        }
+        $account = self::resolvePosixHttpAccount($name);
+        // Reconfirm the UID after interaction rather than silently accepting a
+        // deleted or recreated candidate. Manual accounts remain explicit.
+        if (isset($candidates[$name]) && $candidates[$name] !== $account['uid']) {
+            throw new \RuntimeException(self::message('acl_invalid_account'));
+        }
+        if ($preference !== null && !$preference->remember($account['name'], $account['uid'])) {
+            $out->writeln(self::message('acl_preference_unavailable'), \Symfony\Component\Console\Output\OutputInterface::OUTPUT_RAW);
+        }
+        return $account;
     }
 
     public static function prepare(string $backend, ?string $httpUser = null): string
