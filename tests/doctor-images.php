@@ -34,6 +34,7 @@ $run = static function () use ($root): array {
     fclose($pipes[1]);
     return [proc_close($proc), $output];
 };
+$darwin = dirname($worker, 2).'/src/Image/DarwinAddressSpace.php';
 try {
     [$status, $before] = $run();
     file_put_contents($worker, '<?php exit(88);');
@@ -42,7 +43,20 @@ try {
         || (PHP_OS_FAMILY !== 'Linux' && !str_contains($output, PHP_OS_FAMILY))) {
         throw new RuntimeException('doctor/images');
     }
+    if (PHP_OS_FAMILY === 'Darwin' && PHP_INT_SIZE === 8) {
+        mkdir(dirname($darwin), 0700, true);
+        file_put_contents($darwin, '<?php exit(88);');
+        [$updated, $native] = $run();
+        if ($updated !== $status || $native === $output || !str_contains($native, 'Documents')) {
+            throw new RuntimeException('doctor/images/darwin');
+        }
+    }
 } finally {
+    if (is_file($darwin)) {
+        unlink($darwin);
+        rmdir(dirname($darwin));
+        rmdir(dirname($darwin, 2));
+    }
     foreach ([$worker, $root.'/bin/console', $root.'/composer.json'] as $path) if (is_file($path)) unlink($path);
     for ($dir = dirname($worker), $i = 0; $i < 5; ++$i, $dir = dirname($dir)) rmdir($dir);
     rmdir($root.'/bin');

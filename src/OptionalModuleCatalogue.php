@@ -38,7 +38,7 @@ final class OptionalModuleCatalogue
     {
         return [
             'en' => [
-                'image_platform' => '[!] Documents: the native image worker requires Linux. Local PHP CLI runs on %os%.',
+                'image_platform' => '[!] Documents: the installed image worker does not support this local PHP CLI platform (%os%).',
                 'image_missing' => '[!] Documents: missing image worker prerequisites in local PHP CLI: %missing%.',
                 'image_probe' => '[i] Documents: local PHP CLI exposes the image worker APIs. Resource limits, codecs and HTTP configuration were not tested.',
                 'initializing' => 'Initializing project...',
@@ -79,7 +79,7 @@ final class OptionalModuleCatalogue
                 'selected' => 'Optional modules selected: %count%',
             ],
             'fr' => [
-                'image_platform' => '[!] Documents : le traitement natif des images exige Linux. PHP CLI local fonctionne sous %os%.',
+                'image_platform' => '[!] Documents : le moteur d’images installé ne prend pas en charge cette plateforme PHP CLI locale (%os%).',
                 'image_missing' => '[!] Documents : prérequis manquants pour les images dans PHP CLI local : %missing%.',
                 'image_probe' => '[i] Documents : PHP CLI local expose les API de traitement des images. Limites de ressources, codecs et configuration HTTP non testés.',
                 'initializing' => 'Initialisation du projet...',

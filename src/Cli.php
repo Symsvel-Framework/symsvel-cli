@@ -121,7 +121,10 @@ HELP;
             foreach (['POSIX_RLIMIT_AS', 'POSIX_RLIMIT_CPU', 'POSIX_RLIMIT_FSIZE', 'POSIX_RLIMIT_CORE'] as $constant) {
                 if (!defined($constant)) $missing[] = $constant;
             }
-            $key = PHP_OS_FAMILY !== 'Linux' ? 'image_platform' : ($missing === [] ? 'image_probe' : 'image_missing');
+            $supported = PHP_OS_FAMILY === 'Linux'
+                || (PHP_OS_FAMILY === 'Darwin' && PHP_INT_SIZE === 8
+                    && is_file($backend.'/vendor/symsvel-framework/module-documents/back/src/Image/DarwinAddressSpace.php'));
+            $key = !$supported ? 'image_platform' : ($missing === [] ? 'image_probe' : 'image_missing');
             $parameters = ['%os%' => PHP_OS_FAMILY, '%missing%' => implode(', ', $missing)];
             if (class_exists(\Symfony\Component\Translation\Translator::class)) {
                 echo OptionalModuleCatalogue::translator()->trans($key, $parameters).PHP_EOL;

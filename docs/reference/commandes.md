@@ -140,6 +140,6 @@ EN: CLI-owned require/update/remove and recovery failures have stable `cli.*` id
 
 ## doctor — Documents
 
-FR — Depuis un projet contenant le worker Documents à son emplacement Composer standard, le diagnostic indique la compatibilité du système et les API de PHP CLI local. Contrôle informatif sans lancement du worker ni changement du code de sortie. Il ne valide ni le pool HTTP, ni les huit limites de déploiement, ni les codecs. Le worker actuel exige Linux.
+FR — Depuis un projet contenant le worker Documents à son emplacement Composer standard, le diagnostic indique la compatibilité du système et les API de PHP CLI local. Contrôle informatif sans lancement du worker ni changement du code de sortie. Il ne valide ni le pool HTTP, ni les huit limites de déploiement, ni les codecs. Sur macOS 64 bits, la présence de DarwinAddressSpace distingue le moteur adapté des installations Linux seules.
 
-EN — In a project with the Documents worker in its standard Composer location, doctor reports platform compatibility and local PHP CLI APIs. This advisory check never launches the worker or changes the exit code. It does not validate the HTTP pool, eight deployment limits or codecs. The current worker requires Linux.
+EN — In a project with the Documents worker in its standard Composer location, doctor reports platform compatibility and local PHP CLI APIs. This advisory check never launches the worker or changes the exit code. It does not validate the HTTP pool, eight deployment limits or codecs. On 64-bit macOS the DarwinAddressSpace file distinguishes the updated worker from Linux-only installations.
