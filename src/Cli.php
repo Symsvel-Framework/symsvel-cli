@@ -8,7 +8,7 @@ require_once __DIR__.'/OptionalModuleCatalogue.php';
 
 final class Cli
 {
-    private const VERSION = '0.4.0';
+    private const VERSION = '0.5.0';
 
     public static function main(array $args): int
     {

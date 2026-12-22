@@ -141,3 +141,9 @@ Régression : CT stable du 25/11/2026, Twig incapable de créer `var/cache/dev/t
 FR : la version annoncée par `symsvel --version` et le test smoke correspondent au tag `v0.4.0`. La publication reste conditionnée aux CI de `main`, à la promotion du Back/Tooling et au catalogue stable. Le canal `--dev` reste réservé au développement et à la qualification locale du framework.
 
 EN: the advertised CLI version and smoke test match tag `v0.4.0`. Publication requires green main CI, promoted Back/Tooling and the stable catalogue. The `--dev` channel remains for framework development and local qualification.
+
+## Promotion stable 0.5.0 / Stable promotion 0.5.0
+
+FR : la sélection du compte HTTP local est proposée lorsque nécessaire et mémorisée pour éviter une configuration manuelle répétée. Une valeur explicite de `SYMSVEL_HTTP_USER` reste prioritaire. La publication du tag nécessite la CI verte, la promotion du Back/Tooling et le catalogue stable.
+
+EN: local HTTP account selection is offered when needed and remembered to avoid repetitive manual configuration. An explicit `SYMSVEL_HTTP_USER` value retains priority. Publishing the tag requires green CI, promoted Back/Tooling and the stable catalogue.
