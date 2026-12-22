@@ -38,6 +38,9 @@ final class OptionalModuleCatalogue
     {
         return [
             'en' => [
+                'image_platform' => '[!] Documents: the installed image worker does not support this local PHP CLI platform (%os%).',
+                'image_missing' => '[!] Documents: missing image worker prerequisites in local PHP CLI: %missing%.',
+                'image_probe' => '[i] Documents: local PHP CLI exposes the image worker APIs. Resource limits, codecs and HTTP configuration were not tested.',
                 'initializing' => 'Initializing project...',
                 'maintenance_project_missing' => 'SymSvel project not found (composer.json + bin/console).',
                 'maintenance_channel_missing' => 'SymSvel channel missing or untrusted: %path%',
@@ -76,6 +79,9 @@ final class OptionalModuleCatalogue
                 'selected' => 'Optional modules selected: %count%',
             ],
             'fr' => [
+                'image_platform' => '[!] Documents : le moteur d’images installé ne prend pas en charge cette plateforme PHP CLI locale (%os%).',
+                'image_missing' => '[!] Documents : prérequis manquants pour les images dans PHP CLI local : %missing%.',
+                'image_probe' => '[i] Documents : PHP CLI local expose les API de traitement des images. Limites de ressources, codecs et configuration HTTP non testés.',
                 'initializing' => 'Initialisation du projet...',
                 'maintenance_project_missing' => 'Projet SymSvel introuvable (composer.json + bin/console).',
                 'maintenance_channel_missing' => 'Canal SymSvel absent ou non fiable : %path%',

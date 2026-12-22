@@ -109,6 +109,30 @@ HELP;
             echo $label.' '.$name.PHP_EOL;
         }
         echo "Symfony CLI : ".(self::available('symfony') ? 'available (optional)' : 'not installed (optional)').PHP_EOL;
+        $backend = self::findBackend(getcwd() ?: '.');
+        if ($backend !== null && is_file($backend.'/vendor/symsvel-framework/module-documents/back/bin/image-worker.php')) {
+            $autoload = dirname(__DIR__).'/vendor/autoload.php';
+            if (is_file($autoload)) require_once $autoload;
+            $missing = [];
+            foreach (['imagecreatefromstring', 'imagecreatetruecolor', 'finfo_open', 'posix_getrlimit', 'posix_setrlimit',
+                'pcntl_signal', 'pcntl_signal_get_handler', 'pcntl_sigprocmask', 'pcntl_alarm'] as $function) {
+                if (!function_exists($function)) $missing[] = $function;
+            }
+            foreach (['POSIX_RLIMIT_AS', 'POSIX_RLIMIT_CPU', 'POSIX_RLIMIT_FSIZE', 'POSIX_RLIMIT_CORE'] as $constant) {
+                if (!defined($constant)) $missing[] = $constant;
+            }
+            $supported = PHP_OS_FAMILY === 'Linux'
+                || (PHP_OS_FAMILY === 'Darwin' && PHP_INT_SIZE === 8
+                    && is_file($backend.'/vendor/symsvel-framework/module-documents/back/src/Image/DarwinAddressSpace.php'));
+            $key = !$supported ? 'image_platform' : ($missing === [] ? 'image_probe' : 'image_missing');
+            $parameters = ['%os%' => PHP_OS_FAMILY, '%missing%' => implode(', ', $missing)];
+            if (class_exists(\Symfony\Component\Translation\Translator::class)) {
+                echo OptionalModuleCatalogue::translator()->trans($key, $parameters).PHP_EOL;
+            } else {
+                $messages = OptionalModuleCatalogue::messages();
+                echo strtr($messages[OptionalModuleCatalogue::locale()][$key] ?? $messages['en'][$key], $parameters).PHP_EOL;
+            }
+        }
         return in_array(false, $requirements, true) ? 1 : 0;
     }
 
