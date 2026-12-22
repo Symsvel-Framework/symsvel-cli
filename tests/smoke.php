@@ -40,11 +40,11 @@ function removeTree(string $path): void
 
 // Runtime ACLs must precede Composer's first cache warmup.
 $permissionSource = (string) file_get_contents(dirname(__DIR__).'/src/Cli.php');
-$aclPosition = strpos($permissionSource, 'RuntimePermissions::prepare($backend)');
+$aclPosition = strpos($permissionSource, 'RuntimePermissions::prepare($backend, $httpName)');
 $installPosition = strpos($permissionSource, "self::run(['composer', 'install'");
 expect($aclPosition !== false && $installPosition !== false && $aclPosition < $installPosition, 'ACL preparation must precede Composer install');
 expect(!str_contains($permissionSource, 'Run symsvel permissions:fix before HTTP use.'), 'ACL preparation failure must not be swallowed');
-$identityPosition = strpos($permissionSource, 'RuntimePermissions::resolvePosixHttpAccount();');
+$identityPosition = strpos($permissionSource, 'RuntimePermissions::resolvePosixHttpAccount(null, true)');
 $createPosition = strpos($permissionSource, 'self::run($create, getcwd());');
 expect($identityPosition !== false && $createPosition !== false && $identityPosition < $createPosition, 'HTTP identity ambiguity must be refused before project creation');
 
@@ -78,7 +78,7 @@ expect(str_contains($setupSource, "'database_ready'"), 'Setup wizard must resume
 
 expect(str_contains($setupSource, 'SYMSVEL_SETUP_NPM'), 'Wizard must propagate resolved npm to PHP server');
 expect(str_contains($setupSource, '$environment,'), 'Wizard must pass explicit process environment');
-$documentPreflight = strpos($setupSource, 'self::prepareLocalDocumentWriter($backend, $environment)');
+$documentPreflight = strpos($setupSource, 'self::prepareLocalDocumentWriter($backend, $environment, $httpName)');
 $wizardStart = strpos($setupSource, '$process = proc_open(');
 expect($documentPreflight !== false && $wizardStart !== false && $documentPreflight < $wizardStart, 'Document storage must be qualified before the wizard opens');
 expect(str_contains($setupSource, 'symsvel-local-document-storage.php'), 'CLI must delegate document preparation to Tooling');
@@ -109,7 +109,7 @@ try {
     }
 
     [$status, $out] = executeCli(['--version'], $temporary);
-    expect($status === 0 && trim($out) === 'SymSvel CLI 0.4.0', 'Stable CLI must report the matching release version');
+    expect($status === 0 && trim($out) === 'SymSvel CLI 0.5.0', 'Stable CLI must report the matching release version');
 
     [$status, $out] = executeCli(['--help'], $temporary);
     expect($status === 0 && str_contains($out, 'make:module'), 'Help must advertise make:module');

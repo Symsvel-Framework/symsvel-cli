@@ -8,11 +8,13 @@ require_once __DIR__.'/OptionalModuleCatalogue.php';
 
 final class Cli
 {
+    private const VERSION = '0.5.0';
+
     public static function main(array $args): int
     {
         $command = array_shift($args) ?? 'help';
         try {
-            return match ($command) {
+            $result = match ($command) {
                 'help', '--help', '-h' => self::help(),
                 '--version', '-V', 'version' => self::version(),
                 'doctor' => self::doctor($args),
@@ -29,6 +31,17 @@ final class Cli
                 'require', 'remove' => self::composer($command, $args),
                 default => throw new \RuntimeException("Unknown command: $command"),
             };
+            if ($result === 0 && !in_array($command, ['--version', '-V', 'version', 'setup:finalize'], true)) {
+                try {
+                    require_once __DIR__.'/UpdateNotice.php';
+                    if (UpdateNotice::enabled()) {
+                        UpdateNotice::show(self::findBackend(getcwd()), self::VERSION);
+                    }
+                } catch (\Throwable) {
+                    // An optional notice must never affect command status.
+                }
+            }
+            return $result;
         } catch (OptionalSelectionCancelled $e) {
             return 130;
         } catch (\Throwable $e) {
@@ -69,7 +82,7 @@ HELP;
 
     private static function version(): int
     {
-        echo "SymSvel CLI 0.4.0".PHP_EOL;
+        echo "SymSvel CLI ".self::VERSION.PHP_EOL;
         return 0;
     }
 
@@ -96,6 +109,30 @@ HELP;
             echo $label.' '.$name.PHP_EOL;
         }
         echo "Symfony CLI : ".(self::available('symfony') ? 'available (optional)' : 'not installed (optional)').PHP_EOL;
+        $backend = self::findBackend(getcwd() ?: '.');
+        if ($backend !== null && is_file($backend.'/vendor/symsvel-framework/module-documents/back/bin/image-worker.php')) {
+            $autoload = dirname(__DIR__).'/vendor/autoload.php';
+            if (is_file($autoload)) require_once $autoload;
+            $missing = [];
+            foreach (['imagecreatefromstring', 'imagecreatetruecolor', 'finfo_open', 'posix_getrlimit', 'posix_setrlimit',
+                'pcntl_signal', 'pcntl_signal_get_handler', 'pcntl_sigprocmask', 'pcntl_alarm'] as $function) {
+                if (!function_exists($function)) $missing[] = $function;
+            }
+            foreach (['POSIX_RLIMIT_AS', 'POSIX_RLIMIT_CPU', 'POSIX_RLIMIT_FSIZE', 'POSIX_RLIMIT_CORE'] as $constant) {
+                if (!defined($constant)) $missing[] = $constant;
+            }
+            $supported = PHP_OS_FAMILY === 'Linux'
+                || (PHP_OS_FAMILY === 'Darwin' && PHP_INT_SIZE === 8
+                    && is_file($backend.'/vendor/symsvel-framework/module-documents/back/src/Image/DarwinAddressSpace.php'));
+            $key = !$supported ? 'image_platform' : ($missing === [] ? 'image_probe' : 'image_missing');
+            $parameters = ['%os%' => PHP_OS_FAMILY, '%missing%' => implode(', ', $missing)];
+            if (class_exists(\Symfony\Component\Translation\Translator::class)) {
+                echo OptionalModuleCatalogue::translator()->trans($key, $parameters).PHP_EOL;
+            } else {
+                $messages = OptionalModuleCatalogue::messages();
+                echo strtr($messages[OptionalModuleCatalogue::locale()][$key] ?? $messages['en'][$key], $parameters).PHP_EOL;
+            }
+        }
         return in_array(false, $requirements, true) ? 1 : 0;
     }
 
@@ -156,7 +193,7 @@ HELP;
         self::assertRequirements(true, true);
         self::prepareSelectionRuntime();
         // Refuse ambiguous HTTP identity before creating the destination.
-        RuntimePermissions::resolvePosixHttpAccount();
+        $httpName = RuntimePermissions::resolvePosixHttpAccount(null, true)['name'] ?? null;
         // Gather all optional choices before creating or installing anything in the project.
         $optional = [];
         if ($requestedModules !== 'none' && ($requestedModules !== null || OptionalModuleCatalogue::interactive())) {
@@ -182,7 +219,7 @@ HELP;
             // authority. Reconcile with the actual checked-out Back manifest.
             $optional = self::reconcileOptionalModules($backend, $components, $optional);
             // Install inheritable runtime ACLs before Composer can warm the cache.
-            echo '[symsvel] '.RuntimePermissions::prepare($backend).PHP_EOL;
+            echo '[symsvel] '.RuntimePermissions::prepare($backend, $httpName).PHP_EOL;
             // Keep only the skeleton as a source checkout. Dependencies retain
             // normal dist installation rather than cloning every Git repository.
             self::run(['composer', 'install', '--prefer-dist', '--no-interaction'], $backend);
@@ -245,7 +282,7 @@ HELP;
             throw new \RuntimeException("Unable to open the backend for the Setup Wizard.");
         }
         try {
-            return self::setup([]);
+            return self::setup([], $httpName);
         } finally {
             chdir($previousDirectory);
         }
@@ -449,7 +486,7 @@ HELP;
      * Run the browser wizard under the same OS identity as the installer.
      * This avoids requiring Apache, Nginx or PHP-FPM to write project files.
      */
-    private static function setup(array $args): int
+    private static function setup(array $args, ?string $httpName = null): int
     {
         if ($args !== []) {
             throw new \RuntimeException('setup does not accept arguments.');
@@ -499,7 +536,7 @@ HELP;
             $environment['SYMSVEL_SETUP_NPM'] = $npm;
         }
         self::prepareSelectionRuntime();
-        $environment = self::prepareLocalDocumentWriter($backend, $environment);
+        $environment = self::prepareLocalDocumentWriter($backend, $environment, $httpName);
         echo '[symsvel] Local wizard: '.$url.PHP_EOL;
         echo '[symsvel] Server accessible only on this machine. Press Ctrl+C to stop.'.PHP_EOL;
         $process = proc_open(
@@ -518,7 +555,7 @@ HELP;
     }
 
     /** Delegate local storage preparation before opening the browser or starting PHP -S. */
-    private static function prepareLocalDocumentWriter(string $backend, array $environment): array
+    private static function prepareLocalDocumentWriter(string $backend, array $environment, ?string $httpName = null): array
     {
         // Never trust a qualification indication inherited from the shell.
         unset($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'], $environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED']);
@@ -527,7 +564,10 @@ HELP;
             || !function_exists('posix_geteuid')) {
             return $environment;
         }
-        $http = RuntimePermissions::resolvePosixHttpAccount();
+        $http = RuntimePermissions::resolvePosixHttpAccount($httpName, true);
+        if ($http !== null) {
+            $environment['SYMSVEL_HTTP_USER'] = $http['name'];
+        }
         $uid = $http['uid'] ?? posix_geteuid();
         $launcher = $backend.'/vendor/symsvel-framework/tooling/bin/symsvel-local-document-storage.php';
         if (is_file($launcher)) {

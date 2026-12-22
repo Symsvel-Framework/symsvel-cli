@@ -24,13 +24,20 @@ final class RuntimePermissions
     /** Apache workers alone do not prove which SAPI executes this project's PHP. */
     public static function hasApacheWorkers(string $processes): bool
     {
+        return self::apacheIds($processes) !== [];
+    }
+
+    /** @return list<int> */
+    public static function apacheIds(string $processes): array
+    {
+        $ids = [];
         foreach (preg_split('/\R/', $processes) ?: [] as $line) {
             if (preg_match('~^\s*(\d+)\s+(?:\S*/)?(?:apache2|httpd)(?:\s|$)~D', $line, $match)
                 && (int) $match[1] > 0) {
-                return true;
+                $ids[] = (int) $match[1];
             }
         }
-        return false;
+        return array_values(array_unique($ids));
     }
 
     private static function message(string $key, array $parameters = []): string
@@ -47,10 +54,10 @@ final class RuntimePermissions
     }
 
     /** Resolve the configured or uniquely detected non-root HTTP account without changing ACLs. */
-    public static function resolvePosixHttpAccount(?string $httpUser = null): ?array
+    public static function resolvePosixHttpAccount(?string $httpUser = null, bool $interactive = false): ?array
     {
         if (!in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true)
-            || !function_exists('posix_getpwuid') || !function_exists('posix_getpwnam')) {
+            || !function_exists('posix_geteuid') || !function_exists('posix_getpwuid') || !function_exists('posix_getpwnam')) {
             return null;
         }
         if ($httpUser === null) {
@@ -61,33 +68,109 @@ final class RuntimePermissions
         }
         if ($httpUser !== null) {
             if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$/D', $httpUser)) {
-                throw new \RuntimeException('Invalid HTTP account name.');
+                throw new \RuntimeException(self::message('acl_invalid_account'));
             }
             $http = posix_getpwnam($httpUser);
             if ($http === false || $http['uid'] <= 0) {
-                throw new \RuntimeException('Unknown or privileged HTTP account: '.$httpUser);
+                throw new \RuntimeException(self::message('acl_invalid_account'));
             }
         } else {
             // Darwin comm is a truncated process title, not a reliable executable name.
             // Request only effective UID and full, untruncated arguments on both systems.
             $processes = self::command(['ps', '-axww', '-o', 'uid=', '-o', 'args=']);
             $ids = self::workerIds($processes);
-            if ($ids === []) {
-                if (self::hasApacheWorkers($processes)) {
-                    throw new \RuntimeException(self::message('acl_apache_ambiguous'));
-                }
+            $apache = self::apacheIds($processes);
+            if ($ids === [] && $apache === []) {
                 return null;
             }
-            if (count($ids) !== 1) {
-                throw new \RuntimeException(self::message('acl_fpm_ambiguous'));
+            if (count($ids) !== 1 || array_diff($apache, $ids) !== []) {
+                $key = $apache === [] ? 'acl_fpm_ambiguous' : ($ids === [] ? 'acl_apache_ambiguous' : 'acl_mixed_ambiguous');
+                $reason = self::message($key);
+                if (!$interactive || !OptionalModuleCatalogue::interactive()) {
+                    throw new \RuntimeException($reason);
+                }
+                return self::chooseHttpAccount($ids, $apache, $reason);
             }
             $http = posix_getpwuid($ids[0]);
             if ($http === false) {
-                throw new \RuntimeException('PHP-FPM account not found.');
+                throw new \RuntimeException(self::message('acl_invalid_account'));
             }
         }
 
         return $http;
+    }
+
+    /** Ask once for ambiguous local servers; the saved choice is a cursor suggestion only. */
+    private static function chooseHttpAccount(array $fpm, array $apache, string $reason): array
+    {
+        require_once __DIR__.'/HttpAccountPreference.php';
+        $preference = HttpAccountPreference::local();
+        $candidates = [];
+        $choices = ['@other' => [
+            'name' => self::message('acl_other_account'),
+            'description' => self::message('acl_other_help'),
+        ]];
+        foreach (array_unique([...$fpm, ...$apache]) as $uid) {
+            $account = posix_getpwuid($uid);
+            if ($account === false || $uid <= 0 || !preg_match('/^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$/D', $account['name'])) {
+                continue;
+            }
+            $name = $account['name'];
+            $candidates[$name] = $uid;
+            $roles = array_filter([
+                in_array($uid, $fpm, true) ? 'PHP-FPM' : null,
+                in_array($uid, $apache, true) ? 'Apache' : null,
+            ]);
+            $choices[$name] = [
+                'name' => $name.' ('.implode(' / ', $roles).')',
+                'description' => self::message('acl_account_uid', ['%uid%' => (string) $uid]),
+            ];
+        }
+        $preferred = $preference?->preferred($candidates);
+        if ($preferred !== null) {
+            $choices[$preferred]['description'] .= ' · '.self::message('acl_last_choice');
+        }
+        $out = new \Symfony\Component\Console\Output\ConsoleOutput();
+        $input = new \Symfony\Component\Console\Input\ArgvInput([]);
+        $helper = new \Symfony\Component\Console\Helper\QuestionHelper();
+        $out->writeln($reason, \Symfony\Component\Console\Output\OutputInterface::OUTPUT_RAW);
+        $out->writeln(self::message('acl_choose_account'), \Symfony\Component\Console\Output\OutputInterface::OUTPUT_RAW);
+        $selected = TerminalChecklist::choose($choices, $out, OptionalModuleCatalogue::translator(), $preferred, true);
+        if ($selected === null) {
+            $keys = array_keys($choices);
+            $labels = array_column($choices, 'name');
+            $default = $preferred === null ? null : array_search($preferred, $keys, true);
+            $question = new \Symfony\Component\Console\Question\ChoiceQuestion(self::message('acl_number_prompt'), $labels, $default);
+            $question->setErrorMessage(self::message('acl_invalid_account'));
+            $question->setAutocompleterValues(null);
+            $answer = $helper->ask($input, $out, $question);
+            if (feof(STDIN)) {
+                throw new OptionalSelectionCancelled();
+            }
+            $index = array_search($answer, $labels, true);
+            if ($index === false) {
+                throw new \RuntimeException(self::message('acl_invalid_account'));
+            }
+            $selected = [$keys[$index]];
+        }
+        $name = $selected[0] ?? '@other';
+        if ($name === '@other') {
+            $question = new \Symfony\Component\Console\Question\Question(self::message('acl_manual_account'));
+            $name = trim((string) $helper->ask($input, $out, $question));
+            if (feof(STDIN)) {
+                throw new OptionalSelectionCancelled();
+            }
+        }
+        $account = self::resolvePosixHttpAccount($name);
+        // Reconfirm the UID after interaction rather than silently accepting a
+        // deleted or recreated candidate. Manual accounts remain explicit.
+        if (isset($candidates[$name]) && $candidates[$name] !== $account['uid']) {
+            throw new \RuntimeException(self::message('acl_invalid_account'));
+        }
+        if ($preference !== null && !$preference->remember($account['name'], $account['uid'])) {
+            $out->writeln(self::message('acl_preference_unavailable'), \Symfony\Component\Console\Output\OutputInterface::OUTPUT_RAW);
+        }
+        return $account;
     }
 
     public static function prepare(string $backend, ?string $httpUser = null): string

@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 require dirname(__DIR__).'/src/RuntimePermissions.php';
+require_once dirname(__DIR__).'/src/HttpAccountPreference.php';
 require dirname(__DIR__).'/src/Cli.php';
 
 use SymSvelCli\RuntimePermissions;
+use SymSvelCli\HttpAccountPreference;
 
 function check(bool $ok, string $message): void
 {
@@ -33,8 +35,41 @@ check(!RuntimePermissions::hasApacheWorkers("0 /usr/sbin/httpd -k start\n42 grep
 
 // Native translator must provide complete and matching permission messages.
 $catalogue = \SymSvelCli\OptionalModuleCatalogue::messages();
-foreach (['acl_apache_ambiguous', 'acl_fpm_ambiguous', 'acl_cli_only', 'acl_same_account', 'acl_applied'] as $key) {
+check(RuntimePermissions::apacheIds("0 httpd\n501 /opt/homebrew/opt/httpd/bin/httpd -D FOREGROUND\n501 httpd\n70 php-fpm: pool www\n") === [501], 'Use the actual Apache worker UIDs');
+foreach (['acl_mixed_ambiguous', 'acl_choose_account', 'acl_other_account', 'acl_other_help', 'acl_account_uid', 'acl_last_choice', 'acl_manual_account', 'acl_number_prompt', 'acl_preference_unavailable', 'account_keys', 'acl_invalid_account', 'acl_apache_ambiguous', 'acl_fpm_ambiguous', 'acl_cli_only', 'acl_same_account', 'acl_applied'] as $key) {
     check(isset($catalogue['en'][$key], $catalogue['fr'][$key]) && $catalogue['en'][$key] !== $catalogue['fr'][$key], 'Missing localized ACL message: '.$key);
+}
+
+// The local preference is only a suggestion for current, matching candidates.
+if (in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true) && function_exists('posix_geteuid') && posix_geteuid() > 0) {
+    $prefDir = sys_get_temp_dir().'/symsvel-http-preference-'.bin2hex(random_bytes(8));
+    $pref = new HttpAccountPreference($prefDir);
+    $file = $prefDir.'/http-account.json';
+    try {
+        check($pref->preferred(['worker' => 70]) === null, 'No remembered account initially');
+        check($pref->remember('worker', 70), 'Save confirmed local account');
+        check($pref->preferred(['worker' => 70]) === 'worker', 'Suggest last matching account');
+        check($pref->preferred(['worker' => 71]) === null, 'Changed UID is not a suggestion');
+        check($pref->preferred(['other' => 70]) === null, 'Missing account is not a suggestion');
+        check($pref->preferred([]) === null, 'No detected candidate is not a suggestion');
+        check(!$pref->remember('root', 0), 'Never remember root');
+        check((fileperms($file) & 0777) === 0600, 'Private preference file');
+        file_put_contents($file, 'invalid');
+        check($pref->preferred(['worker' => 70]) === null, 'Corrupt preferences are ignored');
+        check($pref->remember('other', 71), 'Replace corrupt but safe preference');
+        check($pref->preferred(['other' => 71]) === 'other', 'Update preference only after confirmation');
+        unlink($file);
+        $target = $prefDir.'/target';
+        file_put_contents($target, 'untouched');
+        symlink($target, $file);
+        check(!$pref->remember('worker', 70), 'Never follow preference symlink');
+        check($pref->preferred(['worker' => 70]) === null, 'Never read preference symlink');
+        check(file_get_contents($target) === 'untouched', 'Preference symlink target unchanged');
+        unlink($target);
+    } finally {
+        if (is_file($file) || is_link($file)) unlink($file);
+        if (is_dir($prefDir)) rmdir($prefDir);
+    }
 }
 
 // Real multi-user test on CI; no sudo or account creation in product code.
@@ -69,6 +104,8 @@ try {
         putenv('PATH='.$root.'/bin'.PATH_SEPARATOR.(string) $oldPath);
         putenv('SYMSVEL_HTTP_USER');
         check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Setup writer detection must reuse the native FPM account resolver');
+        file_put_contents($ps, "#!/bin/sh\nprintf '%s\\n' '".$account['uid']." php-fpm: pool www' '".$account['uid']." /usr/sbin/apache2'\n");
+        check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Matching HTTP identities should not prompt');
         $message = RuntimePermissions::prepare($root);
         check(str_contains($message, ' / '.$http.' ('), 'Automatic detection must actually apply ACLs: '.$message);
         file_put_contents($ps, "#!/bin/sh\nprintf '%s\\n' '0 /usr/sbin/httpd -k start' '".$account['uid']." /usr/sbin/httpd -k start'\n");
@@ -79,6 +116,16 @@ try {
             $refused = str_contains($error->getMessage(), 'SYMSVEL_HTTP_USER');
         }
         check($refused, 'Apache-only detection must require an explicit PHP identity');
+        $developer = posix_getpwuid(posix_geteuid());
+        file_put_contents($ps, "#!/bin/sh\nprintf '%s\\n' '0 php-fpm: master process' '".$account['uid']." php-fpm: pool www' '".$developer['uid']." /opt/homebrew/opt/httpd/bin/httpd -D FOREGROUND'\n");
+        try {
+            RuntimePermissions::resolvePosixHttpAccount();
+            throw new LogicException('Mixed Apache and FPM accounts must never select FPM silently');
+        } catch (RuntimeException $error) {
+            check(str_contains($error->getMessage(), 'SYMSVEL_HTTP_USER'), 'Mixed detection must explain the override');
+        }
+        putenv('SYMSVEL_HTTP_USER='.$developer['name']);
+        check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $developer['uid'], 'Explicit mod_php identity must win');
         putenv('SYMSVEL_HTTP_USER='.$http);
         check(RuntimePermissions::resolvePosixHttpAccount()['uid'] === $account['uid'], 'Explicit account must override Apache ambiguity');
         putenv('SYMSVEL_HTTP_USER');
@@ -113,6 +160,7 @@ try {
             'SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED' => 'untrusted',
         ]);
         check(json_decode(file_get_contents($backend.'/writer.json'), true) === [$backend, (string) $account['uid']], 'Native launcher delegation');
+        check($environment['SYMSVEL_HTTP_USER'] === $account['name'], 'Wizard must receive the selected name');
         check($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_UID'] === (string) $account['uid'], 'Trusted selected writer UID');
         check($environment['SYMSVEL_SETUP_DOCUMENT_WRITER_QUALIFIED'] === '1', 'Qualification flag only after successful native launcher');
         file_put_contents($launcher, '<?php exit(1);');
