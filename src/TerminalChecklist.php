@@ -12,7 +12,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 final class TerminalChecklist
 {
     /** @return list<string>|null Selected slugs; null means unsupported terminal. */
-    public static function choose(array $choices, OutputInterface $out, TranslatorInterface $t): ?array
+    public static function choose(array $choices, OutputInterface $out, TranslatorInterface $t, ?string $preferred = null, bool $single = false): ?array
     {
         if (PHP_OS_FAMILY === 'Windows' || !OptionalModuleCatalogue::interactive()
             || !$out->isDecorated() || getenv('TERM') === 'dumb' || !Terminal::hasSttyAvailable()) {
@@ -53,7 +53,8 @@ final class TerminalChecklist
             }
             fwrite(STDOUT, "\033[?25l");
             $keys = array_keys($choices);
-            $state = ['cursor' => 0, 'selected' => [], 'escape' => ''];
+            $initial = $single && $preferred !== null ? array_search($preferred, $keys, true) : false;
+            $state = ['cursor' => $initial === false ? 0 : $initial, 'selected' => [], 'escape' => ''];
             $lines = 0;
             while (true) {
                 $cursor = $state['cursor'];
@@ -62,13 +63,13 @@ final class TerminalChecklist
                 for ($i = $offset; $i < $offset + $rows; ++$i) {
                     $slug = $keys[$i];
                     $display[] = ($i === $cursor ? ' > ' : '   ')
-                        .(isset($state['selected'][$i]) ? '[x] ' : '[ ] ').$choices[$slug]['name'];
+                        .($single ? '' : (isset($state['selected'][$i]) ? '[x] ' : '[ ] ')).$choices[$slug]['name'];
                 }
                 $display[] = '   '.$choices[$keys[$cursor]]['description'];
-                $display[] = $t->trans('position', [
+                $display[] = $t->trans($single ? 'account_position' : 'position', [
                     '%current%' => $cursor + 1, '%total%' => count($keys), '%count%' => count($state['selected']),
                 ]);
-                $display[] = $t->trans('keys');
+                $display[] = $t->trans($single ? 'account_keys' : 'keys');
                 $display[] = $t->trans('confirm_keys');
                 if ($lines > 0) fwrite(STDOUT, "\033[".$lines."A");
                 foreach ($display as $line) {
@@ -80,10 +81,11 @@ final class TerminalChecklist
                 while (true) {
                     $byte = fgetc(STDIN);
                     if ($byte === false) throw new OptionalSelectionCancelled();
+                    if ($single && $byte === ' ') continue;
                     $action = self::feed($state, $byte, count($keys));
                     if ($action === 'cancel') throw new OptionalSelectionCancelled();
                     if ($action === 'confirm') {
-                        return array_values(array_intersect_key($keys, $state['selected']));
+                        return $single ? [$keys[$state['cursor']]] : array_values(array_intersect_key($keys, $state['selected']));
                     }
                     if ($action === 'redraw') break;
                 }
